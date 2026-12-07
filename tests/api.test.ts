@@ -189,6 +189,12 @@ function seed(store: Store): void {
   // An Antelope deposit and withdrawal, proved and released by their relayers.
   deposit(WAX, 12, { amount: '2000000000', token: waxRoute.ext_token, evm_address: 'bob' });
   withdrawal(13, WAX, { amount: '2000000000', token: waxRoute.ext_token, evm_address: 'bob' });
+  // A hop: BSC to WAX through Telos. Its withdrawal is large, and the alarm calls it a transit, not money leaving.
+  deposit('56', 18, { amount: '7000000', status: 'forwarded', account: 'hop.alcor', dst_tx: 'tc18', dst_time: NOW - 40 });
+  store.putHop({ id: 19, prev: null, deposit: depositKey('56', 18), quantity: '2000.00000000 WAX', to_domain: WAX, to_recipient: 'bob',
+    back_domain: '56', back_recipient: '0xabc', tx: 'tc18', block: 1300, at: NOW - 40 });
+  withdrawal(19, WAX, { status: 'released', amount: '2000000000', token: waxRoute.ext_token, evm_address: 'bob', account: 'hop.alcor',
+    src_tx: 'tc18', src_time: NOW - 40, dst_tx: 'wax19', dst_time: NOW - 30 });
   deposit('1', 14, { amount: '500000', status: 'credited', dst_tx: 'cafe', dst_time: NOW - 30 });
   // A BSC deposit waiting half a day: seconds of finality, so no ancestry clock.
   deposit('56', 15, { amount: '7000000', src_block: 49_999_990, src_time: NOW - 12 * 3600 });

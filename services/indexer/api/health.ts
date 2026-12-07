@@ -11,6 +11,7 @@ import type { TransferRow } from '../db.ts';
 import { heldByBlock } from '../blocked.ts';
 import { assetFor, fastVerdict, routeFor, routeRoom, warmListings } from '../fast.ts';
 import { holdOf, isLarge } from '../holds.ts';
+import { startOf } from '../hops.ts';
 import { lateFor } from '../progress.ts';
 import { ramAlarms, type RamRow } from '../ram.ts';
 import { clientQuorums, OFFER_AT_SPARE, upkeep, type ClientQuorum, type HeldClient } from '../upkeep.ts';
@@ -39,8 +40,19 @@ const HISTORY_BEHIND_BLOCKS = 1200;
 const LARGE_WINDOW_SECONDS = 86_400;
 
 /**
+ * The deposit a hop withdrawal carries on, when `row` is one: money passing
+ * through Telos to another chain, not leaving the bridge. Null for a plain withdrawal.
+ */
+function transitOf(deps: Deps, row: TransferRow): TransferRow | null {
+  const hop = deps.store.getHop(row.ref);
+  const start = hop ? startOf(deps.store, hop) : null;
+  return start ? (deps.store.getTransfer(start) ?? null) : null;
+}
+
+/**
  * What `holds.ts` sees, for an operator: held deposits, deposits over a cap,
- * withdrawals waiting on a daily limit, and large withdrawals of the last day.
+ * withdrawals waiting on a daily limit, and large withdrawals of the last day
+ * (a hop's named as the transit it is).
  * Then whatever is late with no hold to explain it (`lateFor`), whatever the
  * cause: a relayer down or out of RAM says nothing here by itself.
  * Worded like the rows themselves, since this page is public too.
@@ -91,7 +103,13 @@ async function holdAlarms(deps: Deps): Promise<string[]> {
     const route = routeRoom(r.token, r.domain);
     if (!isLarge(r, route)) continue;
     const share = Number((BigInt(r.amount!) * 100n) / route!.maxWithdrawal);
-    alarms.push(`large withdrawal ${shown(r)} at ${clock(r.src_time)}: ${share}% of the route's maximum`);
+    const cap = `${share}% of the per-withdrawal maximum to ${ctx.chainName(r.domain)}`;
+    const transit = transitOf(deps, r);
+    alarms.push(
+      transit
+        ? `large transit ${transit.key} from ${ctx.chainName(transit.domain)} → ${shown(r)} at ${clock(r.src_time)}: ${cap}`
+        : `large withdrawal ${shown(r)} at ${clock(r.src_time)}: ${cap}`,
+    );
   }
 
   const progress = progressContext(deps);

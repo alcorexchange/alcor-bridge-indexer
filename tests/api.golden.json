@@ -887,6 +887,71 @@
   "body": {
    "transfers": [
     {
+     "key": "w:19",
+     "direction": "withdrawal",
+     "ref": 19,
+     "status": "released",
+     "account": "hop.alcor",
+     "evm_address": "bob",
+     "token": "00a6823403ea30550857415800000000",
+     "symbol": "WAX",
+     "amount": "2000000000",
+     "amount_raw": null,
+     "domain": "1181148696416462999",
+     "src_block": 1000,
+     "src_time": 1799999960,
+     "src_tx": "tc18",
+     "src_trace": null,
+     "dst_block": null,
+     "dst_time": 1799999970,
+     "dst_tx": "wax19",
+     "deadline": null,
+     "proof_at": null,
+     "refund_tx": null,
+     "memo": null,
+     "fee": null,
+     "updated_at": 1800000000,
+     "precision": 8,
+     "chain": "wax",
+     "asset": {
+      "symbol": "WAX",
+      "precision": 8,
+      "contract": "eosio.token"
+     },
+     "amountHuman": "20 WAX",
+     "sent": "2000000000",
+     "flags": [],
+     "hasProof": false,
+     "track": null,
+     "secondsToDeadline": null,
+     "hop": {
+      "journey": "d:56:18",
+      "from": "d:56:18",
+      "to": {
+       "domain": "1181148696416462999",
+       "recipient": "bob",
+       "chain": "wax"
+      },
+      "back": {
+       "domain": "56",
+       "recipient": "0xabc",
+       "chain": "bsc"
+      },
+      "order": null
+     },
+     "swap": null,
+     "signup": null,
+     "progress": {
+      "stage": "Arrived on WAX",
+      "percent": 100,
+      "etaSeconds": null,
+      "exact": true,
+      "waitingOn": null
+     },
+     "delivery": null,
+     "state": "delivered"
+    },
+    {
      "key": "w:13",
      "direction": "withdrawal",
      "ref": 13,
@@ -989,7 +1054,7 @@
      "state": "in_progress"
     }
    ],
-   "count": 2
+   "count": 3
   }
  },
  "/v1/transfers?party=alice&limit=1": {
@@ -2350,7 +2415,8 @@
     "withdrawal w:8 0.03 ETH to Ethereum waits for the daily limit",
     "withdrawal w:17 0.03 ETH to Ethereum waits for the daily limit",
     "withdrawal w:9 0.03 ETH to Ethereum waits for the daily limit",
-    "large withdrawal w:13 20 WAX to WAX at 07:59 UTC: 20000% of the route's maximum",
+    "large withdrawal w:13 20 WAX to WAX at 07:59 UTC: 20000% of the per-withdrawal maximum to WAX",
+    "large transit d:56:18 from BNB Smart Chain → w:19 20 WAX to WAX at 07:59 UTC: 20000% of the per-withdrawal maximum to WAX",
     "2 crossing(s) waiting on the bridge far past their usual time: deposit d:56:15 0.07 BNB from BNB Smart Chain (12.0h), deposit d:1:2 0.05 ETH from Ethereum (20.0h)",
     "ram: http://telos.test/v1/chain/get_account -> HTTP 400"
    ],
@@ -2422,11 +2488,13 @@
    },
    "transfers": {
     "deposit.credited": 1,
+    "deposit.forwarded": 1,
     "deposit.provable": 4,
     "deposit.seen": 4,
     "withdrawal.burned": 4,
     "withdrawal.expired": 1,
-    "withdrawal.provable": 2
+    "withdrawal.provable": 2,
+    "withdrawal.released": 1
    },
    "storage": {
     "proofs": {
