@@ -32,6 +32,8 @@ export async function antelopeRpc(
   path: string,
   body: unknown = {},
   attempts = 5,
+  /** Throws on an answer that is not one: the next endpoint is asked, as after a transport fault. */
+  check: (answer: any) => void = () => {},
 ): Promise<any> {
   let wait = BACKOFF_START_MS;
   let lastError: unknown;
@@ -43,11 +45,13 @@ export async function antelopeRpc(
     let allRefused = true;
     for (const url of chain.rpc) {
       try {
-        return await fetchJson(url + path, {
+        const answer = await fetchJson(url + path, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body),
         });
+        check(answer);
+        return answer;
       } catch (err) {
         if (err instanceof HttpError && err.status < 500) {
           firstRefusal ??= err;
@@ -90,6 +94,17 @@ export type TableQuery = {
 };
 
 /**
+ * A node that cannot decode a row by the contract's ABI (busy, or without the
+ * ABI) answers 200 with the row's raw hex in its place. Every field of it then
+ * reads `undefined`, and a number made of one is NaN, which SQLite stores as
+ * NULL: what three reconcile passes stopped at on 2026-12-27 looks the same.
+ */
+function checkRows(q: TableQuery, page: any): void {
+  if (!Array.isArray(page?.rows)) throw new Error(`${q.code}/${q.table}: the node answered no rows`);
+  if (page.rows.some((r: unknown) => typeof r !== 'object' || r === null)) throw new Error(`${q.code}/${q.table}: the node answered rows it did not decode`);
+}
+
+/**
  * Every row of a table, following `more` rather than trusting one page.
  *
  * A caller that reads `rows` from a single request is correct until the table
@@ -108,7 +123,7 @@ export async function getTableRows<T = any>(chain: RpcEndpoints, q: TableQuery):
       table: q.table,
       limit: q.limit ?? 100,
       ...(lower !== undefined ? { lower_bound: lower } : {}),
-    });
+    }, 5, (answer) => checkRows(q, answer));
     out.push(...(page.rows as T[]));
     if (!page.more || !page.next_key) return out;
     lower = page.next_key;
