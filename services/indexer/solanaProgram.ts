@@ -95,7 +95,7 @@ export async function followSolanaProgram(cfg: IndexerConfig, store: Store, sola
   let applied = 0;
   for (const s of await signaturesSince(solana.rpc, program, store.getMeta(cursorKey))) {
     if (!s.err) {
-      const tx: Tx | null = await jsonRpcAny(solana.rpc, 'getTransaction', [s.signature, { commitment: 'finalized', maxSupportedTransactionVersion: 0 }]);
+      const tx: Tx | null = await jsonRpcAny(solana.rpc, 'getTransaction', [s.signature, { commitment: 'finalized', maxSupportedTransactionVersion: 1 }]);
       if (!tx?.meta) return applied;
       for (const row of solanaRows(domain, program, s.signature, tx, tx.meta.logMessages ?? [])) {
         store.upsertTransfer(row);
