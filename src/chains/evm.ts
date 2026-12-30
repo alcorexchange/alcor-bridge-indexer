@@ -192,8 +192,8 @@ export const EVM_CHAINS: Record<string, EvmChain> = {
     // The production set, deployed 2026-09-29 against bridge.alcor; light client
     // and verifier replaced 2026-10-20.
     vault: '0x3e447d533321ad6a8412f97034ac295a9ff8d858',
-    lightClient: '0xd6716330ce88b83b4d35b516e5b0abc2536c5651',
-    withdrawals: '0xb0a50dd6d0be3bfc089e0f92fa4605bb495584cd',
+    lightClient: '0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5',
+    withdrawals: '0x2437458ba9501eaa3f94d23c331f7e5f1af42d22',
     nativeToken: '0x0000000000000000000000000000000000000000',
     nativeSymbol: 'ETH',
     blockTime: 12,
@@ -214,8 +214,8 @@ export const EVM_CHAINS: Record<string, EvmChain> = {
     //
     // Deployed 2026-10-03.
     vault: '0x53f18eaa8bf8099b5ba21bb7e11ed311b677690e',
-    lightClient: '0x9ffbd7e850aca88141591fc2528c6091e162ce0a',
-    withdrawals: '0xef672a458d71d170edd2f2735da2dd5ebc8278b8',
+    lightClient: '0x60fd02c7eb5d16f1e54ff36acb6bf609d4fb8a5d',
+    withdrawals: '0xff2c462b86b54a47d7192d0e90d3d4045a097e2c',
     nativeToken: '0x0000000000000000000000000000000000000000',
     nativeSymbol: 'BNB',
     blockTime: 0.45,
@@ -249,8 +249,8 @@ export const EVM_CHAINS: Record<string, EvmChain> = {
     },
     // Deployed 2026-10-07.
     vault: '0x15bbd21148f98c4daeb30450eb05666f7859993d',
-    lightClient: '0x19282e8768062c090f1bf01c6f2c6e5d36fa7d54',
-    withdrawals: '0x46b078ae68fe63b647879d9267c5233fb2c2a532',
+    lightClient: '0x6c2ad1dc18e4ed3a52a8c2da3414871bc0faf94e',
+    withdrawals: '0xb3197c81cfc05fb6b34bcc4a26241f0d70777cba',
     nativeToken: '0x0000000000000000000000000000000000000000',
     nativeSymbol: 'POL',
     // 1.5 s, measured over 500 blocks 2026-09-22. Was 2 here, which is what Bor
@@ -276,8 +276,8 @@ export const EVM_CHAINS: Record<string, EvmChain> = {
     },
     // Deployed 2026-11-30.
     vault: '0x94dc60fe5074dccecdb01ce14bcd79a27b25b995',
-    lightClient: '0x2d7f1b15ba7c361a4e7f5a8104a49a45c4fc9dc9',
-    withdrawals: '0xfa5b5d272f4fd0b685b1068af61ef5fe9aae04f4',
+    lightClient: '0x3e115b159fdb59b31d749fab9a08a2079050817b',
+    withdrawals: '0x14d2f5e6e4686cf740a34f76362eed7b4ba97c8b',
     deployedAt: 64307431,
     nativeToken: '0x0000000000000000000000000000000000000000',
     nativeSymbol: 'ETH',

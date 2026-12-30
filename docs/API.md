@@ -1209,7 +1209,7 @@ sender vouches for nothing.
     {
       "chain": "mainnet",
       "name": "Ethereum",
-      "lightClient": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651",
+      "lightClient": "0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5",
       "known": 29,
       "missing": [
         {
@@ -1217,7 +1217,7 @@ sender vouches for nothing.
           "keyId": "0xa0e0c440…",
           "inPolicy": false,
           "registerKey": {
-            "to": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651",
+            "to": "0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5",
             "signature": "registerKey(bytes,bytes)",
             "args": ["0x<96-byte key>", "0x<192-byte proof of possession>"],
             "gas": 470000
@@ -1261,7 +1261,7 @@ the sender vouches for nothing and only pays gas.
     {
       "chain": "mainnet",
       "name": "Ethereum",
-      "lightClient": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651",
+      "lightClient": "0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5",
       "policy": {
         "held": 151,
         "active": 152,
@@ -1272,13 +1272,13 @@ the sender vouches for nothing and only pays gas.
             "generation": 152,
             "telosBlock": 491407774,
             "submitRoot": {
-              "to": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651",
+              "to": "0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5",
               "signature": "submitRoot((uint32,…),(uint32,…),bytes,bytes,bytes32[],(bytes,bytes,bytes))",
               "args": { "finality": { "…": "…" }, "claimed": { "…": "…" }, "bits": "0x…", "signature": "0x…", "policyKeys": ["0x…"], "pending": { "policy": "0x…", "bits": "0x…", "signature": "0x…" } },
               "gas": 2200000
             },
             "installPolicy": {
-              "to": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651",
+              "to": "0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5",
               "signature": "installPolicy(bytes)",
               "args": ["0x<packed policy>"],
               "gas": 400000

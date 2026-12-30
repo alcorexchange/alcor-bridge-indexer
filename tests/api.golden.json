@@ -1616,8 +1616,8 @@
    "deadline": 1800086400,
    "hard": {
     "gas": "~1.05M",
-    "submitRootTo": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651",
-    "releaseTo": "0xb0a50dd6d0be3bfc089e0f92fa4605bb495584cd",
+    "submitRootTo": "0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5",
+    "releaseTo": "0x2437458ba9501eaa3f94d23c331f7e5f1af42d22",
     "submitRoot": {
      "finality": {
       "activeGeneration": 1,
@@ -1656,8 +1656,8 @@
    "deadline": 1800086400,
    "hard": {
     "gas": "~1.05M",
-    "submitRootTo": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651",
-    "releaseTo": "0xb0a50dd6d0be3bfc089e0f92fa4605bb495584cd",
+    "submitRootTo": "0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5",
+    "releaseTo": "0x2437458ba9501eaa3f94d23c331f7e5f1af42d22",
     "submitRoot": {
      "finality": {
       "activeGeneration": 1,
@@ -1815,12 +1815,12 @@
      "behind": 15,
      "lightClient": {
       "account": "eth.lc.alcor",
-      "contract": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651"
+      "contract": "0xbff391a0ef0ab7382757638d396ef6db9c6d2ac5"
      },
      "gateway": "eth.g.alcor",
      "contracts": {
       "vault": "0x3e447d533321ad6a8412f97034ac295a9ff8d858",
-      "withdrawals": "0xb0a50dd6d0be3bfc089e0f92fa4605bb495584cd"
+      "withdrawals": "0x2437458ba9501eaa3f94d23c331f7e5f1af42d22"
      },
      "upkeep": null,
      "timing": {
@@ -1933,12 +1933,12 @@
      "behind": null,
      "lightClient": {
       "account": "bsc.lc.alcor",
-      "contract": "0x9ffbd7e850aca88141591fc2528c6091e162ce0a"
+      "contract": "0x60fd02c7eb5d16f1e54ff36acb6bf609d4fb8a5d"
      },
      "gateway": "bsc.g.alcor",
      "contracts": {
       "vault": "0x53f18eaa8bf8099b5ba21bb7e11ed311b677690e",
-      "withdrawals": "0xef672a458d71d170edd2f2735da2dd5ebc8278b8"
+      "withdrawals": "0xff2c462b86b54a47d7192d0e90d3d4045a097e2c"
      },
      "upkeep": null,
      "timing": {
@@ -2032,12 +2032,12 @@
      "behind": null,
      "lightClient": {
       "account": "pol.lc.alcor",
-      "contract": "0x19282e8768062c090f1bf01c6f2c6e5d36fa7d54"
+      "contract": "0x6c2ad1dc18e4ed3a52a8c2da3414871bc0faf94e"
      },
      "gateway": "pol.g.alcor",
      "contracts": {
       "vault": "0x15bbd21148f98c4daeb30450eb05666f7859993d",
-      "withdrawals": "0x46b078ae68fe63b647879d9267c5233fb2c2a532"
+      "withdrawals": "0xb3197c81cfc05fb6b34bcc4a26241f0d70777cba"
      },
      "upkeep": null,
      "timing": {

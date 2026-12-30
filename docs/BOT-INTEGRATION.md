@@ -93,7 +93,7 @@ Those are different accounts on different chains.
 | contract | address |
 |---|---|
 | AlcorVault (deposit here) | `0x3e447d533321ad6a8412f97034ac295a9ff8d858` |
-| AlcorWithdrawals (release here) | `0xb0a50dd6d0be3bfc089e0f92fa4605bb495584cd` |
+| AlcorWithdrawals (release here) | `0x2437458ba9501eaa3f94d23c331f7e5f1af42d22` |
 | USDC | `0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48` |
 | USDT | `0xdac17f958d2ee523a2206206994597c13d831ec7` |
 | native ETH | `0x0000000000000000000000000000000000000000` (use `depositNative`) |
@@ -103,7 +103,7 @@ Those are different accounts on different chains.
 | contract | address |
 |---|---|
 | AlcorVault | `0x53f18eaa8bf8099b5ba21bb7e11ed311b677690e` |
-| AlcorWithdrawals | `0xef672a458d71d170edd2f2735da2dd5ebc8278b8` |
+| AlcorWithdrawals | `0xff2c462b86b54a47d7192d0e90d3d4045a097e2c` |
 | native BNB | `0x0000000000000000000000000000000000000000` (use `depositNative`) |
 
 **Don't hardcode the withdrawal contract in the release path.** Every proof
