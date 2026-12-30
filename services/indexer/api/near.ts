@@ -80,7 +80,7 @@ export async function nearWithdrawalProof(deps: Deps, row: TransferRow, artifact
   const pastDeadline = row.deadline !== null && row.deadline < Math.floor(Date.now() / 1000);
 
   const handovers: NearHandover[] = [];
-  for (const h of deps.store.handoversAfter(vault.client.generation, 100)) {
+  for (const h of deps.store.handoversAfter(vault.client.generation)) {
     try {
       handovers.push({ generation: h.generation, submitRoot: JSON.parse(h.body).submitRoot });
     } catch {

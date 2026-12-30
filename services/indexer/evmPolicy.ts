@@ -91,7 +91,7 @@ export async function evmHeld(store: Store, source: Source): Promise<Held | stri
 /** The stored handovers after `after`, up to `upTo`, with the Telos block of each; one without its pending half installs nothing. */
 function handoversBetween(store: Store, after: number, upTo: number): (Handover & { telosBlock: number })[] {
   const out: (Handover & { telosBlock: number })[] = [];
-  for (const h of store.handoversAfter(after, 1000)) {
+  for (const h of store.handoversAfter(after)) {
     if (h.generation > upTo) break;
     try {
       const submitRoot = frozenSubmitRoot((JSON.parse(h.body) as { submitRoot: SubmitRootArgs }).submitRoot);

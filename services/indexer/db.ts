@@ -1511,8 +1511,11 @@ export class Store {
       | undefined;
   }
 
-  /** The stored handovers above `generation`, oldest first. */
-  handoversAfter(generation: number, limit: number): { generation: number; block: number; body: string }[] {
+  /**
+   * The stored handovers above `generation`, oldest first; all of them without
+   * `limit`: a walk planned over a part misses the newest, the one it jumps to.
+   */
+  handoversAfter(generation: number, limit = -1): { generation: number; block: number; body: string }[] {
     return this.db
       .prepare('SELECT generation, block, body FROM handovers WHERE generation > ? ORDER BY generation LIMIT ?')
       .all(generation, limit) as { generation: number; block: number; body: string }[];

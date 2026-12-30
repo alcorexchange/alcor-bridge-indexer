@@ -87,7 +87,7 @@ export async function signedWithdrawalProof(
 
   const client = await nearView<{ generation: number; threshold: string }>(s.nearRpc, s.signer, 'get_client');
   const handovers: NearHandover[] = [];
-  for (const h of deps.store.handoversAfter(Number(client.generation), 100)) {
+  for (const h of deps.store.handoversAfter(Number(client.generation))) {
     try {
       handovers.push({ generation: h.generation, submitRoot: JSON.parse(h.body).submitRoot });
     } catch {

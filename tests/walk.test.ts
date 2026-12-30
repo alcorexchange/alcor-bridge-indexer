@@ -7,6 +7,8 @@ import { keccak_256 } from '@noble/hashes/sha3.js';
 
 import { packFinalizerPolicy, type FinalizerPolicy } from '../src/savanna/policyDiff.ts';
 import { signersCarry } from '../src/savanna/root.ts';
+import { Store } from '../services/indexer/db.ts';
+import { storedHandovers } from '../services/indexer/api/settle.ts';
 import { planWalk, unknownTo, walkUrl, type Handover, type Held } from '../src/savanna/walk.ts';
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -93,4 +95,12 @@ test('no handover the held seats carry: unavailable, nothing to walk', async () 
   const plan = await planWalk({ held: heldAt(10), target, verifies: strict(target), handovers: [H[2], H[3]] });
   assert.ok(plan.unavailable?.includes('policy repair'));
   assert.equal(walkUrl(plan.unavailable ? [] : plan.walk), null);
+});
+
+test('a client more than a hundred generations behind is offered every stored handover, the newest too', () => {
+  const store = new Store(':memory:');
+  for (let g = 250; g <= 387; g++) store.putHandover(g, g, JSON.stringify({ submitRoot: H[0].submitRoot }));
+  const offered = storedHandovers({ store } as any, 249, 387).map((h) => h.generation);
+  assert.equal(offered.length, 138);
+  assert.equal(offered.at(-1), 387);
 });
