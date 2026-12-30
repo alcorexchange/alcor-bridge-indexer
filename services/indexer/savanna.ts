@@ -884,7 +884,7 @@ export class SettlementFollower {
       }
       const window = await fetchFinalityRange(this.cfg.ship, burn - 1, burn + ROOT_WINDOW);
       const { rBlock, asOf } = locateRootBlocks(window, burn);
-      const { tree, rootAt } = await this.treeAt(rBlock, burn);
+      const { tree, rootAt } = await this.treeAt(asOf, rBlock, burn);
       const root = rootAt(asOf);
 
       // The chain's own opinion of this root, before anything is built on it.
@@ -942,7 +942,9 @@ export class SettlementFollower {
 
   /**
    * A tree that has appended the leaves for `provingFrom` through `through`, by
-   * whichever route works, and the roots as of the blocks around them.
+   * whichever route works, and the roots as of the blocks around them. A branch
+   * can be had up to the root as of `asOf`: a tree walks only down from a root it
+   * computed itself, standing on that block.
    *
    * Local leaves first, because they are memory-speed and bounded only by the
    * window. State-history second, for the case the window cannot cover: a fresh
@@ -952,15 +954,16 @@ export class SettlementFollower {
    * help and the message says what can.
    */
   private async treeAt(
+    asOf: number,
     through: number,
     provingFrom: number,
   ): Promise<{ tree: IncrementalTree; rootAt: (block: number) => string }> {
     const block = provingFrom;
     try {
-      const local = treeThrough(this.cfg.checkpointDir, this.leaves, through, provingFrom);
+      const local = treeThrough(this.cfg.checkpointDir, this.leaves, asOf, provingFrom);
       return {
         tree: local.tree,
-        rootAt: (n) => (n === through ? local.root : treeThrough(this.cfg.checkpointDir, this.leaves, n).root),
+        rootAt: (n) => (n === asOf ? local.root : treeThrough(this.cfg.checkpointDir, this.leaves, n).root),
       };
     } catch (localErr) {
       const start = newestCheckpointAtOrBefore(this.cfg.checkpointDir, block - 1);

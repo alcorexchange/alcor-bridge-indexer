@@ -4,9 +4,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { Store, withdrawalKey } from '../services/indexer/db.ts';
 import { SettlementFollower } from '../services/indexer/savanna.ts';
+import { foldProof, IncrementalTree } from '../src/proof/merkle.ts';
+import { toHex } from '../src/proof/hex.ts';
+import { frontierOf, saveCheckpoint } from '../src/savanna/frontier.ts';
+import { LeafStore } from '../src/savanna/leaves.ts';
 
 const chain = { rpc: ['http://node.test'], accounts: { bridge: 'bridge.alcor' } };
 
@@ -59,4 +66,31 @@ test('a passing failure does not give up an old handover', async () => {
   assert.equal(await f.freezeHandover(202, 50), false);
   assert.equal(f.handoversGone.has(202), false, 'tried again next pass');
   assert.equal(f.handoversFailing.has(202), true);
+});
+
+test('a rebuilt tree proves a burn under the root as of the block claimed, and knows the root after it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tree-'));
+  const leaves = new LeafStore(join(dir, 'leaves'), 1);
+  const leafOf = (n: number) => new Uint8Array(32).fill(n);
+  const tree = new IncrementalTree(0, []);
+  const roots = new Map<number, string>();
+  for (let n = 1; n <= 40; n++) {
+    leaves.append(n, leafOf(n));
+    tree.append(leafOf(n));
+    roots.set(n, toHex(tree.root()));
+    if (n === 8) saveCheckpoint(dir, frontierOf(tree, n, n));
+  }
+  const store = new Store(':memory:');
+  const cfg = { savanna: chain, checkpointDir: dir };
+  // Every place the claimed block can take in the tree, the next block's leaf merging into it or not.
+  for (let burn = 10; burn < 39; burn++) {
+    for (const asOf of [burn, burn + 1]) {
+      const t = await follower(store, { cfg, leaves }).treeAt(asOf, asOf + 1, burn);
+      assert.equal(t.rootAt(asOf), roots.get(asOf));
+      assert.equal(t.rootAt(asOf + 1), roots.get(asOf + 1));
+      const path = t.tree.proof(leafOf(burn), roots.get(asOf));
+      assert.equal(toHex(foldProof(leafOf(burn), path)), roots.get(asOf));
+    }
+  }
+  leaves.close();
 });
