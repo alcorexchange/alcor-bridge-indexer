@@ -21,6 +21,7 @@ import { committeeSoon, ramSoon, status } from './cache.ts';
 import { holdContext, progressContext } from './context.ts';
 import { ancestryDeadline, type Deps } from './deps.ts';
 import { exact, json, type Route } from './http.ts';
+import { suiStranded } from './sui.ts';
 
 export const healthRoutes: Route[] = [
   {
@@ -153,11 +154,16 @@ export function quorumAlarm(
     : `${where} — ${q.spare} to spare; advance it before it runs out: ${how}`;
 }
 
-/** The TON, Sui and NEAR clients' quorums, read at most once a minute. */
-let quorumsMemo: (() => Promise<ClientQuorum[]>) | undefined;
-function clientQuorumsSoon(deps: Deps): Promise<ClientQuorum[]> {
+/** A client no walk of the stored handovers takes to Telos's policy, as an alarm. */
+export const strandedAlarm = (name: string, held: number, why: string): string =>
+  `${name} Telos client holds generation ${held} and cannot be walked to Telos's policy, so a withdrawal there may not settle: ${why}`;
+
+/** The TON, Sui and NEAR clients' quorums, and the Sui client out of reach, read at most once a minute. */
+let quorumsMemo: (() => Promise<{ quorums: ClientQuorum[]; stranded: string[] }>) | undefined;
+function clientQuorumsSoon(deps: Deps): Promise<{ quorums: ClientQuorum[]; stranded: string[] }> {
   quorumsMemo ??= memo(60_000, async () => {
     const held: HeldClient[] = [];
+    const stranded: string[] = [];
     for (const s of (await status(deps)).sources as any[]) {
       // NEAR and TON report the client inside their vault; Sui's is an object of its own.
       if ((s.kind === 'ton' || s.kind === 'near') && s.telosClient) {
@@ -167,9 +173,12 @@ function clientQuorumsSoon(deps: Deps): Promise<ClientQuorum[]> {
         if (!graphql) continue;
         const c = await clientState(graphql, s.contracts.telosClient);
         held.push({ chain: 'sui', name: s.name, held: c.generation, threshold: Number(c.threshold) });
+        // Sui learns a key only from a handover: seats to spare do not say its certificates still verify.
+        const why = await suiStranded(deps, graphql, c);
+        if (why) stranded.push(strandedAlarm(s.name, c.generation, why));
       }
     }
-    return clientQuorums(deps.cfg, deps.store, held);
+    return { quorums: await clientQuorums(deps.cfg, deps.store, held), stranded };
   });
   return quorumsMemo();
 }
@@ -276,7 +285,9 @@ async function health(deps: Deps) {
       if (said) alarms.push(said);
       if (c.policy.blocked) alarms.push(`${c.chain}: ${c.policy.blocked}`);
     }
-    for (const c of await clientQuorumsSoon(deps)) {
+    const { quorums, stranded } = await clientQuorumsSoon(deps);
+    alarms.push(...stranded);
+    for (const c of quorums) {
       if (c.error) alarms.push(`${c.name} Telos client: its quorum cannot be told: ${c.error}`);
       const said = c.quorum && quorumAlarm(c.name, c.held, c.active, c.quorum, ADVANCE[c.chain as keyof typeof ADVANCE] ?? 'advance its policy');
       if (said) alarms.push(said);

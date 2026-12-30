@@ -9,6 +9,7 @@ import { packFinalizerPolicy, type FinalizerPolicy } from '../src/savanna/policy
 import { signersCarry } from '../src/savanna/root.ts';
 import { Store } from '../services/indexer/db.ts';
 import { storedHandovers } from '../services/indexer/api/settle.ts';
+import { strandedAt } from '../services/indexer/api/sui.ts';
 import { planWalk, unknownTo, walkUrl, type Handover, type Held } from '../src/savanna/walk.ts';
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
@@ -103,4 +104,12 @@ test('a client more than a hundred generations behind is offered every stored ha
   const offered = storedHandovers({ store } as any, 249, 387).map((h) => h.generation);
   assert.equal(offered.length, 138);
   assert.equal(offered.at(-1), 387);
+});
+
+test('a client is stranded only when no walk makes the signing policy verify', async () => {
+  const signing = P.get(14)!;
+  assert.equal(await strandedAt(heldAt(10), H, signing), null, 'keys it lacks, and a walk brings them');
+  assert.equal(await strandedAt(heldAt(14), [], signing), null, 'it holds that policy');
+  assert.match((await strandedAt(heldAt(10), H.slice(0, 2), signing))!, /no stored handover after generation 12/, 'the newest handovers are missing');
+  assert.match((await strandedAt(heldAt(10), H.slice(-1), signing))!, /no stored handover after generation 10/, 'those between are missing');
 });

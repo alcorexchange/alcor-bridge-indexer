@@ -1,8 +1,10 @@
 /** A withdrawal's release on Sui, as the Move calls a wallet makes. */
 
+import { keccak_256 } from '@noble/hashes/sha3.js';
+
 import type { WithdrawalArtifact } from '../../../src/savanna/withdrawalArtifact.ts';
 import { frozenSubmitRoot } from '../../../src/savanna/withdrawalProof.ts';
-import { decodePolicy } from '../../../src/savanna/policyDiff.ts';
+import { decodePolicy, type FinalizerPolicy } from '../../../src/savanna/policyDiff.ts';
 import { signerIds, signersCarry } from '../../../src/savanna/root.ts';
 import { planWalk, unknownTo, walkUrl, type Handover, type Held } from '../../../src/savanna/walk.ts';
 import type { SubmitRootArgs } from '../../../src/savanna/withdrawalProof.ts';
@@ -86,19 +88,58 @@ export async function suiWithdrawalProof(deps: Deps, row: TransferRow, artifact:
 async function suiWalk(
   deps: Deps, graphql: string[], client: { generation: number; keysTable: string }, root: SubmitRootArgs, signing: number,
 ): Promise<{ walk: Handover[]; unavailable: string | null }> {
-  const stored = deps.store.getPolicy(client.generation);
-  if (!stored) return { walk: [], unavailable: `the indexer holds no policy of generation ${client.generation}, the one the client seats: ask again later` };
-  const policy = decodePolicy(stored.body);
   const handovers = storedHandovers(deps, client.generation, signing);
-  // Every key the plan may ask about, read in one go.
-  const ids = [...new Set([root, ...handovers.map((h) => h.submitRoot)].flatMap(signerIds))];
-  const unknown = new Set((await unknownKeys(graphql, client.keysTable, ids.map((id) => `0x${id}`))).map((id) => id.replace(/^0x/, '')));
-  const held: Held = {
+  const held = await suiHeld(deps, graphql, client, [root, ...handovers.map((h) => h.submitRoot)].flatMap(signerIds));
+  if (!held) return { walk: [], unavailable: `the indexer holds no policy of generation ${client.generation}, the one the client seats: ask again later` };
+  const verifies = async (h: Held) => (await h.carries(root)) === true && !(await unknownTo(h, root)).length;
+  const plan = await planWalk({ held, target: root, verifies, handovers });
+  return plan.unavailable ? { walk: [], unavailable: plan.unavailable } : { walk: plan.walk, unavailable: null };
+}
+
+/**
+ * The policy the Sui client holds, for a plan that may ask about `keyIds`,
+ * read in one go. Null when the indexer holds no
+ * policy of the generation the client seats.
+ */
+async function suiHeld(
+  deps: Deps, graphql: string[], client: { generation: number; keysTable: string }, keyIds: string[],
+): Promise<Held | null> {
+  const stored = deps.store.getPolicy(client.generation);
+  if (!stored) return null;
+  const policy = decodePolicy(stored.body);
+  const unknown = new Set((await unknownKeys(graphql, client.keysTable, keyIds.map((id) => `0x${id}`))).map((id) => id.replace(/^0x/, '')));
+  return {
     generation: client.generation,
     carries: async (s) => signersCarry(s, policy),
     knows: async (id) => !unknown.has(id),
   };
-  const verifies = async (h: Held) => (await h.carries(root)) === true && !(await unknownTo(h, root)).length;
-  const plan = await planWalk({ held, target: root, verifies, handovers });
-  return plan.unavailable ? { walk: [], unavailable: plan.unavailable } : { walk: plan.walk, unavailable: null };
+}
+
+/**
+ * Why a certificate of the `signing` policy would not verify on a client,
+ * whatever it walks first; null when it would. A key the client does not know
+ * is nothing by itself: whoever settles a withdrawal walks it to the policy
+ * that brings the key. Asked with every finalizer signing, so every key counts.
+ */
+export async function strandedAt(held: Held, handovers: Handover[], signing: FinalizerPolicy): Promise<string | null> {
+  const ids = policyIds(signing);
+  const all = {
+    bits: Buffer.alloc(Math.ceil(ids.length / 8), 0xff).toString('hex'),
+    policyKeys: ids,
+    finality: { activeGeneration: signing.generation },
+  } as unknown as SubmitRootArgs;
+  const verifies = async (h: Held) => (await h.carries(all)) === true && !(await unknownTo(h, all)).length;
+  return (await planWalk({ held, target: all, verifies, handovers })).unavailable;
+}
+
+const policyIds = (p: FinalizerPolicy): string[] => p.finalizers.map((f) => Buffer.from(keccak_256(f.publicKey)).toString('hex'));
+
+/** `strandedAt` for the Sui client and Telos's newest policy; a policy the indexer lacks is the quorum's alarm to raise. */
+export async function suiStranded(deps: Deps, graphql: string[], client: { generation: number; keysTable: string }): Promise<string | null> {
+  const newest = deps.store.listPolicies().at(-1);
+  if (!newest || newest.generation <= client.generation) return null;
+  const signing = decodePolicy(deps.store.getPolicy(newest.generation)!.body);
+  const handovers = storedHandovers(deps, client.generation, newest.generation);
+  const held = await suiHeld(deps, graphql, client, [...handovers.flatMap((h) => signerIds(h.submitRoot)), ...policyIds(signing)]);
+  return held && strandedAt(held, handovers, signing);
 }
