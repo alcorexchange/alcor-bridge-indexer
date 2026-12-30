@@ -111,7 +111,7 @@ test('settle messages: to the vault, bounceable, in order, each with its attache
   const g = bls12_381.G2.ProjectivePoint.BASE.toAffine();
   const be64 = (v: bigint) => Buffer.from(v.toString(16).padStart(128, '0'), 'hex');
   const signature = `0x${Buffer.concat([be64(g.x.c0), be64(g.x.c1), be64(g.y.c0), be64(g.y.c1)]).toString('hex')}`;
-  const submitRoot = { finality, bits: '0x01', signature, policyKeys: [h32(6)], pending: { policy: '0x', bits: '0x', signature: '0x' } };
+  const submitRoot = { finality: { ...finality, finalityMroot: h32(0xf0) }, claimed: finality, bits: '0x01', signature, policyKeys: [h32(6)], pending: { policy: '0x', bits: '0x', signature: '0x' } };
   const release = {
     id: '1', domain: MAINNET, token: h32(0), recipient: h32(7), amount: '10', deadline: '99', fee: '0', memo: '0x', recvSequence: '1', witness: h32(8),
     actionSiblings: [h32(9)], actionPath: '1', majorVersion: 1, minorVersion: 0, blockNum: 3, timestamp: 4, parentTimestamp: 3, finalityDigest: h32(10),

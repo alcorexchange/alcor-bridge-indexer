@@ -400,7 +400,7 @@ with a `release` transaction that you send.
    - `track: "light"`: a root covering this burn is already trusted. Send
      `release(p.light.release)` to `p.light.releaseTo`. About 0.4M gas.
    - `track: "hard"`: send
-     `submitAndRelease(s.finality, s.bits, s.signature, s.policyKeys, s.pending, p.hard.release)`
+     `submitAndRelease(s.finality, s.claimed, s.bits, s.signature, s.policyKeys, s.pending, p.hard.release)`
      to `p.hard.releaseTo`. About 1.05M gas. **Factor this into arbitrage
      margins on Ethereum.**
 3. Past `deadline` (7 days after the burn), `release` is refused. Send the same
@@ -416,9 +416,9 @@ const withdrawalsAbi = parseAbi([
   'struct PendingQc { bytes policy; bytes bits; bytes signature; }',
   'struct Proof { uint64 id; uint64 domain; address token; address recipient; uint64 amount; uint64 deadline; uint64 fee; bytes memo; uint64 recvSequence; bytes32 witness; bytes32[] actionSiblings; uint256 actionPath; bytes32 actionMroot; uint32 majorVersion; uint32 minorVersion; uint32 blockNum; uint32 timestamp; uint32 parentTimestamp; bytes32 finalityDigest; bytes32[] treeSiblings; uint256 treePath; bytes32 finalityMroot; }',
   'function release(Proof p)',
-  'function submitAndRelease(FinalityInputs f, bytes bits, bytes signature, bytes32[] policyKeys, PendingQc pending, Proof p)',
+  'function submitAndRelease(FinalityInputs f, FinalityInputs claimed, bytes bits, bytes signature, bytes32[] policyKeys, PendingQc pending, Proof p)',
   'function expire(Proof p)',
-  'function submitAndExpire(FinalityInputs f, bytes bits, bytes signature, bytes32[] policyKeys, PendingQc pending, Proof p)',
+  'function submitAndExpire(FinalityInputs f, FinalityInputs claimed, bytes bits, bytes signature, bytes32[] policyKeys, PendingQc pending, Proof p)',
 ])
 
 const p = await (await fetch(`${API}/v1/proofs/w:${id}`)).json()
@@ -429,7 +429,7 @@ if (p.track === 'light') {
   const s = p.hard.submitRoot
   await wallet.writeContract({ address: p.hard.releaseTo, abi: withdrawalsAbi,
     functionName: 'submitAndRelease',
-    args: [s.finality, s.bits, s.signature, s.policyKeys, s.pending, p.hard.release] })
+    args: [s.finality, s.claimed, s.bits, s.signature, s.policyKeys, s.pending, p.hard.release] })
 }
 ```
 

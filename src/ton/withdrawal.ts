@@ -110,7 +110,7 @@ export function policyCells(packed: Uint8Array): Cell {
 }
 
 /**
- * `SubmitRoot`: the finality inputs, the held policy's half — with the keys of signers the vault
+ * `SubmitRoot`: the signed block's finality inputs and the block's it claims, the held policy's half — with the keys of signers the vault
  * does not hold (`newKeys`, each with its proof of possession; the vault checks them and keeps
  * none) — the hints for the digest, and on a transition the pending half.
  */
@@ -124,7 +124,7 @@ export function submitRootBody(s: SubmitRootArgs, newKeys: KeyToLearn[] = []): C
   const pending = transition
     ? bitset(beginCell().storeRef(policyCells(fromHex(s.pending.policy))), s.pending.bits).storeRef(bytes96(signatureOf(s.pending.signature))).endCell()
     : null;
-  return beginCell().storeUint(OP.submitRoot, 32).storeRef(finalityCell(s.finality)).storeRef(held).storeRef(hints(finalityDigest(s.finality))).storeMaybeRef(pending).endCell();
+  return beginCell().storeUint(OP.submitRoot, 32).storeRef(beginCell().storeRef(finalityCell(s.finality)).storeRef(finalityCell(s.claimed)).endCell()).storeRef(held).storeRef(hints(finalityDigest(s.finality))).storeMaybeRef(pending).endCell();
 }
 
 /** One step of a branch, Solidity-style bitmask decoded: bit i set = the node is on the left at step i. */
@@ -168,7 +168,7 @@ export type TonMessage = { address: string; amount: string; payload: string };
  * vault keeps, so each is what its action burns with room for a fee rise,
  * measured on TON testnet and in the sandbox at 66.7 nanoton a gas unit:
  *
- *   SubmitRoot        300k gas, 0.02 TON; on a policy transition 798k, 0.053;
+ *   SubmitRoot        305k gas, 0.02 TON; on a policy transition 805k, 0.054;
  *                     each key it brings (`newKeys`) a hash-to-G2 and a pairing
  *                     more, 97k, 0.0065 — six keys 865k, a transition with one
  *                     895k, with two 987k: TON's 1M allows `maxNewKeys`

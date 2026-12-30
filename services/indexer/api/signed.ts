@@ -14,14 +14,14 @@ import { keccak_256 } from '@noble/hashes/sha3.js';
 
 import { isTrusted, knowsKey, seatOf } from '../../../src/near/client.ts';
 import { nearView } from '../../../src/near/rpc.ts';
-import { planNearSettle, type NearHandover } from '../../../src/near/settle.ts';
+import { planNearSettle } from '../../../src/near/settle.ts';
 import { CALL_DEPOSIT, CALL_GAS, type NearCall } from '../../../src/near/withdrawal.ts';
 import { decodePolicy } from '../../../src/savanna/policyDiff.ts';
 import type { WithdrawalArtifact } from '../../../src/savanna/withdrawalArtifact.ts';
 import type { TransferRow } from '../db.ts';
 import type { Deps } from './deps.ts';
 import type { Reply } from './http.ts';
-import { moveProof, registrationsSoon, rootCandidates } from './settle.ts';
+import { moveProof, registrationsSoon, rootCandidates, storedHandovers } from './settle.ts';
 
 /** Finalizer keys by keccak id (bare hex), from every policy the store holds. */
 function rawKeyOf(deps: Deps): (id: string) => string | undefined {
@@ -86,14 +86,6 @@ export async function signedWithdrawalProof(
   }
 
   const client = await nearView<{ generation: number; threshold: string }>(s.nearRpc, s.signer, 'get_client');
-  const handovers: NearHandover[] = [];
-  for (const h of deps.store.handoversAfter(Number(client.generation))) {
-    try {
-      handovers.push({ generation: h.generation, submitRoot: JSON.parse(h.body).submitRoot });
-    } catch {
-      // a body that does not parse walks no one
-    }
-  }
   const plan = await planNearSettle({
     vault: s.signer,
     artifact,
@@ -106,7 +98,7 @@ export async function signedWithdrawalProof(
       knows: once((raw) => knowsKey(s.nearRpc, s.signer, raw)),
     },
     rawOf: rawKeyOf(deps),
-    handovers,
+    handovers: storedHandovers(deps, Number(client.generation)),
     candidates: rootCandidates(deps, row.key, Number(artifact.submitRoot.finality.activeGeneration)),
     move: moveProof(deps, artifact),
     registrations: registrationsSoon,

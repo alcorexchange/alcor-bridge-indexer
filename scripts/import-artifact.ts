@@ -49,7 +49,7 @@ const body = readFileSync(file, 'utf8');
 const artifact = JSON.parse(body) as WithdrawalArtifact;
 const r = artifact.release;
 
-if (!r || artifact.burnBlock === undefined || !artifact.submitRoot) {
+if (!r || artifact.burnBlock === undefined || !artifact.submitRoot?.claimed) {
   throw new Error(`${file} is not a withdrawal artifact`);
 }
 
@@ -76,7 +76,7 @@ if (folded !== bare(r.finalityMroot)) {
 if (Number(r.blockNum) !== Number(artifact.burnBlock)) {
   throw new Error(`the leaf is for block ${r.blockNum} but the artifact says ${artifact.burnBlock}`);
 }
-if (bare(artifact.submitRoot.finality.finalityMroot) !== bare(r.finalityMroot)) {
+if (bare(artifact.submitRoot.claimed.finalityMroot) !== bare(r.finalityMroot)) {
   throw new Error('the submitRoot half names a different root than the release half');
 }
 

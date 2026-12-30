@@ -1622,6 +1622,9 @@
      "finality": {
       "activeGeneration": 1,
       "lastPendingGeneration": 1,
+      "finalityMroot": "f0"
+     },
+     "claimed": {
       "finalityMroot": "ff"
      },
      "pending": {
@@ -1659,6 +1662,9 @@
      "finality": {
       "activeGeneration": 1,
       "lastPendingGeneration": 1,
+      "finalityMroot": "f0"
+     },
+     "claimed": {
       "finalityMroot": "ff"
      },
      "pending": {
@@ -1699,6 +1705,9 @@
      "finality": {
       "activeGeneration": 1,
       "lastPendingGeneration": 1,
+      "finalityMroot": "f0"
+     },
+     "claimed": {
       "finalityMroot": "ff"
      },
      "pending": {
@@ -2499,7 +2508,7 @@
    "storage": {
     "proofs": {
      "count": 11,
-     "bytes": 3250
+     "bytes": 3448
     },
     "committees": {
      "count": 1,

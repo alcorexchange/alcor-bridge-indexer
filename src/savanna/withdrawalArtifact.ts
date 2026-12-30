@@ -6,24 +6,25 @@
  * indexer, which is already standing on it. The proof machinery is identical; the
  * only difference is where the tree came from.
  *
- * ## The three blocks it turns on
+ * ## The four blocks it turns on
  *
  *   burn  the `wdlog` is here, and its leaf carries the block's action_mroot
  *   R     the first block whose certificate claims `burn` — or, when none ever
  *         does, a block after it. The root it carries is the tree root as of
  *         that claim, which holds the burn's leaf; that is the root to submit
- *   C     the first block whose certificate claims R. It holds the signature over
- *         R's finality digest, which is what makes that root trustworthy
+ *   S     the first block claiming R that is itself certified. Its digest commits
+ *         to R's, so a certificate over S makes R final, and R's root with it
+ *   C     the first block whose certificate claims S: it holds the signature
  *
- * R is almost always `burn + 1` and C `burn + 2`, so the artifact is complete
- * about a second after the burn — not after some batching window.
+ * They are almost always `burn + 1`, `+ 2` and `+ 3`, so the artifact is complete
+ * a second or two after the burn — not after some batching window.
  *
  * ## Why freezing is worth it at all
  *
  * `TelosLightClient.trustedRoots` only ever accumulates, so a root accepted today
  * is still accepted in a year and an artifact built against it never expires. The
  * perishable half is the input, not the output: `submitRoot` needs the full
- * `finality_data` of R, and a node keeps that for days. Freeze inside the window
+ * `finality_data` of R and S, and a node keeps that for days. Freeze inside the window
  * or the withdrawal can only be proved from the public archive.
  */
 
@@ -35,14 +36,18 @@ import { slotAndDigest, type PolicyTracker } from './finality.ts';
 import type { FinalizerPolicy } from './policyDiff.ts';
 import { timestampToSlot } from '../proof/pack.ts';
 import { parseQcExtension, QC_EXTENSION_ID } from './qc.ts';
-import { buildReleaseProof, submitRootArgs, type ReleaseProof } from './withdrawalProof.ts';
+import { buildReleaseProof, submitRootArgs, type ReleaseProof, type SubmitRootArgs } from './withdrawalProof.ts';
 
 export type WithdrawalArtifact = {
   burnBlock: number;
+  /** R: the claimed block, whose root becomes trusted. */
   rootBlock: number;
+  /** S: the block the certificate signs. */
+  signedBlock: number;
+  /** C: the block that carries the certificate. */
   certificateBlock: number;
   /** Makes the root trusted on Ethereum. Measured 2,395,047 gas at 21 signers. */
-  submitRoot: ReturnType<typeof submitRootArgs>;
+  submitRoot: SubmitRootArgs;
   /** The vault the withdrawal names, and so the only one whose releaser accepts it. */
   vault: string;
   /** Folds this withdrawal into that root. Hashes only, ~135k gas. */
@@ -50,20 +55,23 @@ export type WithdrawalArtifact = {
 };
 
 /**
- * Which blocks carry the root for a burn, and the certificate that signs it.
- * `asOf` is the block R's certificate claims: R's root is the tree as of it.
+ * R, S and C for a burn. `asOf` is the block R claims: R's root is the tree as of
+ * it, and S's own root the tree as of R.
  */
-export type RootBlocks = { rBlock: number; cBlock: number; asOf: number };
+export type RootBlocks = { rBlock: number; sBlock: number; cBlock: number; asOf: number };
+
+/** Blocks past a burn read to find them: three, and a few blocks nobody claims. */
+export const ROOT_WINDOW = 13;
 
 /**
- * Find R and C in a window of blocks around the burn.
+ * Find R, S and C in a window of blocks around the burn.
  *
- * Both are found by who *claims* whom rather than by adding one and two: a block
- * that no certificate claims shifts the pair, and a proof built on the assumption
+ * All are found by who *claims* whom rather than by adding one and two: a block
+ * that no certificate claims shifts them, and a proof built on the assumption
  * that R is `burn + 1` would then submit a root taken as of the wrong block.
  *
- * R is the first block claiming the burn, or a block after it, that is itself
- * claimed. Every block claiming the burn carries the same root, but the
+ * R is the first block claiming the burn, or a block after it, that a
+ * certified block claims. Every block claiming the burn carries the same root, but the
  * finalizers may never certify the first of them: on Telos 494039093 claimed
  * the burn in 494039092, no block ever claimed 494039093, and 494039094 — same
  * claim, same root — was the one signed. And the burn itself may be the block
@@ -76,18 +84,72 @@ export function locateRootBlocks(window: ShipBlock[], burn: number): RootBlocks 
   const claimOf = (n: number) =>
     window.find((b) => b.this_block.block_num === n)?.finality_data?.latest_qc_claim_block_num;
   const numbers = window.map((b) => b.this_block.block_num).sort((a, b) => a - b);
-  const claimerOf = (n: number) => numbers.find((m) => claimOf(m) === n);
+  const claimersOf = (n: number) => numbers.filter((m) => m > n && claimOf(m) === n);
 
   const candidates = numbers.filter((n) => n > burn && (claimOf(n) ?? -1) >= burn);
   if (!candidates.length) {
     throw new Error(`nothing in the window around ${burn} carries a certificate claiming it or a block after it`);
   }
   for (const rBlock of candidates) {
-    const cBlock = claimerOf(rBlock);
-    if (cBlock !== undefined) return { rBlock, cBlock, asOf: claimOf(rBlock)! };
+    for (const sBlock of claimersOf(rBlock)) {
+      const [cBlock] = claimersOf(sBlock);
+      if (cBlock !== undefined) return { rBlock, sBlock, cBlock, asOf: claimOf(rBlock)! };
+    }
   }
   throw new Error(
-    `nothing in the window claims any of ${candidates.join(', ')}, so a root covering ${burn} is unsigned so far`,
+    `nothing in the window certifies a block claiming any of ${candidates.join(', ')}, so no root covering ${burn} is final so far`,
+  );
+}
+
+/** The certificate that makes R's root trusted, for blocks `locateRootBlocks` found in `window`. */
+export async function certifyRoot(
+  input: Pick<AssembleInput, 'chain' | 'window' | 'rootAt' | 'tracker' | 'policyFor' | 'rawBlock'>,
+  { rBlock, sBlock, cBlock, asOf }: RootBlocks,
+): Promise<SubmitRootArgs> {
+  const { chain, tracker } = input;
+  const finalityOf = (n: number) => {
+    const fd = input.window.find((b) => b.this_block.block_num === n)?.finality_data;
+    if (!fd) throw new Error(`no finality data for block ${n}`);
+    return fd;
+  };
+  const fdR = finalityOf(rBlock);
+  const fdS = finalityOf(sBlock);
+
+  const raw = await input.rawBlock(cBlock);
+  const ext = ((raw.block_extensions ?? []) as [number, string][]).find(
+    ([id]) => id === QC_EXTENSION_ID,
+  );
+  if (!ext) throw new Error(`block ${cBlock} carries no quorum certificate`);
+
+  // The policy that actually signed, which the certificate's bitset indexes —
+  // not necessarily the one the light client happens to hold.
+  const signing = await input.policyFor(fdS.active_finalizer_policy_generation, sBlock);
+  // On a transition block the pending policy signs too, and its half is proved
+  // against its own keys.
+  const pendingGeneration = fdS.last_pending_finalizer_policy_generation;
+  const pending =
+    pendingGeneration !== fdS.active_finalizer_policy_generation
+      ? await input.policyFor(pendingGeneration, sBlock)
+      : undefined;
+
+  // Each block's slot is reported by the block claiming it.
+  return submitRootArgs(
+    chain,
+    {
+      finalityData: fdS,
+      finalityMroot: input.rootAt(rBlock),
+      timestamp: finalityOf(cBlock).latest_qc_claim_timestamp,
+      lastPending: tracker.lastPending(pendingGeneration),
+    },
+    {
+      finalityData: fdR,
+      finalityMroot: input.rootAt(asOf),
+      timestamp: fdS.latest_qc_claim_timestamp,
+      lastPending: tracker.lastPending(fdR.last_pending_finalizer_policy_generation),
+    },
+    parseQcExtension(Uint8Array.from(Buffer.from(ext[1], 'hex'))),
+    signing,
+    pending,
   );
 }
 
@@ -108,8 +170,9 @@ export type AssembleInput = {
    */
   tree: IncrementalTree;
   /**
-   * The tree root as of a block. Asked for the block R's certificate claims
-   * and, for a burn no certificate claims, the one the burn's own claims.
+   * The tree root as of a block. Asked for the block R claims, for R itself
+   * (S's own root, part of what is signed) and, for a burn no certificate
+   * claims, the one the burn's own claims.
    */
   rootAt: (block: number) => string;
   /** Knows the last-pending policy digest and start slot for R's generation. */
@@ -130,7 +193,7 @@ export async function assembleWithdrawalArtifact(
   input: AssembleInput,
 ): Promise<WithdrawalArtifact> {
   const { chain, burn, window, tree, tracker } = input;
-  const { rBlock, cBlock, asOf } = locateRootBlocks(window, burn);
+  const blocks = locateRootBlocks(window, burn);
 
   const at = new Map(window.map((b) => [b.this_block.block_num, b]));
 
@@ -151,7 +214,7 @@ export async function assembleWithdrawalArtifact(
     rootAt: input.rootAt,
     lastPending: (g) => tracker.lastPending(g),
   });
-  const root = input.rootAt(asOf);
+  const root = input.rootAt(blocks.asOf);
 
   const { vault, proof: release } = buildReleaseProof({
     chain,
@@ -165,36 +228,15 @@ export async function assembleWithdrawalArtifact(
     ...(input.wdlogOrdinal !== undefined ? { wdlogOrdinal: input.wdlogOrdinal } : {}),
   });
 
-  const fdR = at.get(rBlock)?.finality_data;
-  if (!fdR) throw new Error(`no finality data for the root block ${rBlock}`);
-
-  const raw = await input.rawBlock(cBlock);
-  const ext = ((raw.block_extensions ?? []) as [number, string][]).find(
-    ([id]) => id === QC_EXTENSION_ID,
-  );
-  if (!ext) throw new Error(`block ${cBlock} carries no quorum certificate`);
-
-  // The policy that actually signed, which the certificate's bitset indexes —
-  // not necessarily the one the light client happens to hold.
-  const signing = await input.policyFor(fdR.active_finalizer_policy_generation, rBlock);
-  // On a transition block the pending policy signs too, and its half is proved
-  // against its own keys.
-  const pendingGeneration = fdR.last_pending_finalizer_policy_generation;
-  const pending =
-    pendingGeneration !== fdR.active_finalizer_policy_generation
-      ? await input.policyFor(pendingGeneration, rBlock)
-      : undefined;
-
-  const submitRoot = submitRootArgs(
-    chain,
-    { finalityData: fdR, finalityMroot: root, timestamp: await slotOf(rBlock) },
-    tracker.lastPending(pendingGeneration),
-    parseQcExtension(Uint8Array.from(Buffer.from(ext[1], 'hex'))),
-    signing,
-    pending,
-  );
-
-  return { burnBlock: burn, rootBlock: rBlock, certificateBlock: cBlock, submitRoot, vault, release };
+  return {
+    burnBlock: burn,
+    rootBlock: blocks.rBlock,
+    signedBlock: blocks.sBlock,
+    certificateBlock: blocks.cBlock,
+    submitRoot: await certifyRoot(input, blocks),
+    vault,
+    release,
+  };
 }
 
 /** JSON with bigints written as decimal strings, which is how the args travel. */

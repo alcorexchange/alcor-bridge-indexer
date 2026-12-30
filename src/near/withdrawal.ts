@@ -8,7 +8,7 @@
  * little-endian), a branch as a list of sides, the `wdlog` data itself — every
  * byte string in base64, as near-sdk's `Base64VecU8`.
  */
-import { decodeWdlog, type SubmitRootArgs, type WdlogPayload } from '../savanna/withdrawalProof.ts';
+import { decodeWdlog, type FinalityInputs, type SubmitRootArgs, type WdlogPayload } from '../savanna/withdrawalProof.ts';
 import { fromHex } from '../sui/bcs.ts';
 import { nearAddress } from './logs.ts';
 import { eip2537G2ToRaw, wdlogData } from '../sui/withdrawal.ts';
@@ -21,27 +21,29 @@ function branch(siblings: string[], path: string): { siblings: string[]; left: b
   return { siblings: siblings.map(b64hex), left: siblings.map((_, i) => ((BigInt(path) >> BigInt(i)) & 1n) === 1n) };
 }
 
+const finality = (f: FinalityInputs) => ({
+  major_version: f.majorVersion,
+  minor_version: f.minorVersion,
+  active_generation: f.activeGeneration,
+  last_pending_generation: f.lastPendingGeneration,
+  finality_mroot: b64hex(f.finalityMroot),
+  last_pending_policy_digest: b64hex(f.lastPendingPolicyDigest),
+  last_pending_policy_start: f.lastPendingPolicyStart,
+  reversible_blocks_mroot: b64hex(f.reversibleBlocksMroot),
+  qc_claim_block_num: f.qcClaimBlockNum,
+  qc_claim_finality_digest: b64hex(f.qcClaimFinalityDigest),
+  qc_claim_timestamp: f.qcClaimTimestamp,
+  timestamp: f.timestamp,
+  base_digest: b64hex(f.baseDigest),
+});
+
 /** `submit_root`'s arguments, from a frozen artifact's root half or a handover. */
 export function submitRootArgs(s: SubmitRootArgs) {
-  const f = s.finality;
   const p = s.pending;
   const transition = !!p.policy && p.policy !== '0x';
   return {
-    finality: {
-      major_version: f.majorVersion,
-      minor_version: f.minorVersion,
-      active_generation: f.activeGeneration,
-      last_pending_generation: f.lastPendingGeneration,
-      finality_mroot: b64hex(f.finalityMroot),
-      last_pending_policy_digest: b64hex(f.lastPendingPolicyDigest),
-      last_pending_policy_start: f.lastPendingPolicyStart,
-      reversible_blocks_mroot: b64hex(f.reversibleBlocksMroot),
-      qc_claim_block_num: f.qcClaimBlockNum,
-      qc_claim_finality_digest: b64hex(f.qcClaimFinalityDigest),
-      qc_claim_timestamp: f.qcClaimTimestamp,
-      timestamp: f.timestamp,
-      base_digest: b64hex(f.baseDigest),
-    },
+    finality: finality(s.finality),
+    claimed: finality(s.claimed),
     bits: b64hex(s.bits),
     signature: b64(eip2537G2ToRaw(fromHex(s.signature))),
     // keccak256 of each key of the signing policy, in its order: the EVM client's key identity, and this one's.

@@ -116,10 +116,18 @@ export async function assembleHandover(
   // is certified; the block's own fields are the transition block's.
   const startSlot = timestampToSlot(chain, published.timestamp);
   const slot = timestampToSlot(chain, header.timestamp);
+  const lastPending = { digest: policyDigest(next), startSlot };
+  // The block the transition claims, whose root becomes trusted: P or a later block of the window.
+  const claimedNum = transitionFd.latest_qc_claim_block_num;
+  const claimedFd = window.find((b) => b.this_block.block_num === claimedNum)?.finality_data;
+  if (!claimedFd) throw new Error(`no finality data for block ${claimedNum}, which block ${transition} claims`);
+  const claimedHeader = claimedNum === block
+    ? published
+    : await antelopeRpc(chain, '/v1/chain/get_block', { block_num_or_id: claimedNum });
   const args = submitRootArgs(
     chain,
-    { finalityData: transitionFd, finalityMroot: header.action_mroot, timestamp: slot },
-    { digest: policyDigest(next), startSlot },
+    { finalityData: transitionFd, finalityMroot: header.action_mroot, timestamp: slot, lastPending },
+    { finalityData: claimedFd, finalityMroot: claimedHeader.action_mroot, timestamp: transitionFd.latest_qc_claim_timestamp, lastPending },
     qc,
     previous,
     next,

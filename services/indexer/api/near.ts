@@ -3,7 +3,7 @@
 import { keccak_256 } from '@noble/hashes/sha3.js';
 
 import { isTrusted, knowsKey, nearVaultState, seatOf } from '../../../src/near/client.ts';
-import { planNearSettle, type NearHandover } from '../../../src/near/settle.ts';
+import { planNearSettle } from '../../../src/near/settle.ts';
 import { recipientOf } from '../../../src/near/withdrawal.ts';
 import { decodePolicy } from '../../../src/savanna/policyDiff.ts';
 import type { WithdrawalArtifact } from '../../../src/savanna/withdrawalArtifact.ts';
@@ -11,7 +11,7 @@ import type { TransferRow } from '../db.ts';
 import { nearAccountKey, nearRouteOf } from '../nearVault.ts';
 import type { Deps } from './deps.ts';
 import { fail, type Reply } from './http.ts';
-import { moveProof, registrationsSoon, rootCandidates } from './settle.ts';
+import { moveProof, registrationsSoon, rootCandidates, storedHandovers } from './settle.ts';
 
 /** The vault of the first NEAR chain this instance shows that the ledger routes to. */
 export async function firstNearVault(deps: Deps): Promise<string | undefined> {
@@ -79,14 +79,6 @@ export async function nearWithdrawalProof(deps: Deps, row: TransferRow, artifact
   // The vault releases up to the deadline second and expires only after it.
   const pastDeadline = row.deadline !== null && row.deadline < Math.floor(Date.now() / 1000);
 
-  const handovers: NearHandover[] = [];
-  for (const h of deps.store.handoversAfter(vault.client.generation)) {
-    try {
-      handovers.push({ generation: h.generation, submitRoot: JSON.parse(h.body).submitRoot });
-    } catch {
-      // a body that does not parse walks no one
-    }
-  }
   const plan = await planNearSettle({
     vault: route.vault,
     artifact,
@@ -99,7 +91,7 @@ export async function nearWithdrawalProof(deps: Deps, row: TransferRow, artifact
       knows: once((raw) => knowsKey(near.rpc, route.vault, raw)),
     },
     rawOf: rawKeyOf(deps),
-    handovers,
+    handovers: storedHandovers(deps, vault.client.generation),
     candidates: rootCandidates(deps, row.key, Number(artifact.submitRoot.finality.activeGeneration)),
     move: moveProof(deps, artifact),
     registrations: registrationsSoon,

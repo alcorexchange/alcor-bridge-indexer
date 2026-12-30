@@ -104,6 +104,12 @@ const submitRoot = {
     reversibleBlocksMroot: '0x' + '03'.repeat(32), qcClaimBlockNum: 6, qcClaimFinalityDigest: '0x' + '04'.repeat(32),
     qcClaimTimestamp: 7, timestamp: 8, baseDigest: '0x' + '05'.repeat(32),
   },
+  claimed: {
+    majorVersion: 1, minorVersion: 0, activeGeneration: 197, lastPendingGeneration: 197,
+    finalityMroot: '0x' + '0a'.repeat(32), lastPendingPolicyDigest: '0x' + '02'.repeat(32), lastPendingPolicyStart: 5,
+    reversibleBlocksMroot: '0x' + '03'.repeat(32), qcClaimBlockNum: 4, qcClaimFinalityDigest: '0x' + '04'.repeat(32),
+    qcClaimTimestamp: 6, timestamp: 7, baseDigest: '0x' + '05'.repeat(32),
+  },
   bits: '0xff',
   signature: '0x' + '00'.repeat(256),
   policyKeys: ['0x' + 'aa'.repeat(32)],
@@ -134,6 +140,9 @@ test('the settling calls\' arguments: the proof and the root as the vault takes 
   assert.equal(data[16], 32);
   const root = submitRootArgs(submitRoot) as any;
   assert.equal(root.finality.active_generation, 197);
+  assert.equal(root.finality.finality_mroot, Buffer.alloc(32, 1).toString('base64'));
+  assert.equal(root.claimed.finality_mroot, Buffer.alloc(32, 10).toString('base64'));
+  assert.equal(root.claimed.qc_claim_block_num, 4);
   assert.equal(Buffer.from(root.signature, 'base64').length, 192);
   assert.equal(root.pending_policy, Buffer.from('abcd', 'hex').toString('base64'));
 });

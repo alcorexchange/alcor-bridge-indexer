@@ -242,7 +242,7 @@ async function pending(
       key: r.key,
       direction: pastDeadline ? 'withdrawal-expire' : 'withdrawal',
       action: far?.kind === 'sui'
-        ? (pastDeadline ? 'submit_root_entry + expire_entry' : 'submit_root_entry + release_entry')
+        ? (pastDeadline ? 'submit_claimed_root_entry + expire_entry' : 'submit_claimed_root_entry + release_entry')
         : far?.kind === 'near'
           ? (pastDeadline ? 'submit_root + expire' : 'submit_root + release')
           : far?.kind === 'ton'

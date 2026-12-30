@@ -229,7 +229,7 @@ function seed(store: Store): void {
 
   const artifact = (domain: string, burnBlock = 1200) => JSON.stringify({
     burnBlock, rootBlock: burnBlock + 10, vault: mainnet.vault,
-    submitRoot: { finality: { activeGeneration: 1, lastPendingGeneration: 1, finalityMroot: 'ff' }, pending: { policy: '0x', bits: '0x', signature: '0x' } },
+    submitRoot: { finality: { activeGeneration: 1, lastPendingGeneration: 1, finalityMroot: 'f0' }, claimed: { finalityMroot: 'ff' }, pending: { policy: '0x', bits: '0x', signature: '0x' } },
     release: { domain, id: 9, blockNum: 1200 },
   });
   for (const id of [8, 9]) store.putProof(withdrawalKey(id), 'withdrawal', artifact('1'));

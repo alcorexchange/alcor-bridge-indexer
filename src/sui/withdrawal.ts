@@ -1,6 +1,6 @@
 /**
  * A frozen withdrawal artifact (`assembleWithdrawalArtifact`) as the arguments
- * of the Sui package's `telos_client::submit_root_entry` and
+ * of the Sui package's `telos_client::submit_claimed_root_entry` and
  * `vault::release_entry` / `vault::expire_entry`.
  *
  * The artifact is the one the EVM path freezes; only the encodings differ. Sui
@@ -8,7 +8,7 @@
  * takes EIP-2537's 256, a merkle branch as a list of sides rather than a bitmask,
  * and the `wdlog` data itself, which it authenticates and then decodes.
  */
-import type { SubmitRootArgs } from '../savanna/withdrawalProof.ts';
+import type { FinalityInputs, SubmitRootArgs } from '../savanna/withdrawalProof.ts';
 import { concat, fromHex, hex, uleb } from './bcs.ts';
 
 /** EIP-2537 G2 (four 64-byte big-endian limbs) back to Antelope's affine little-endian 192 bytes. */
@@ -49,19 +49,23 @@ function branch(siblings: string[], path: string): { siblings: string[]; left: b
 
 const h = (s: string) => `0x${s.replace(/^0x/, '')}`;
 
+/** One block's finality inputs, in the entry's order. */
+const finality = (f: FinalityInputs): (string | number)[] => [
+  f.majorVersion, f.minorVersion, f.activeGeneration, f.lastPendingGeneration,
+  h(f.finalityMroot), h(f.lastPendingPolicyDigest), f.lastPendingPolicyStart,
+  h(f.reversibleBlocksMroot), f.qcClaimBlockNum, h(f.qcClaimFinalityDigest), f.qcClaimTimestamp,
+  f.timestamp, h(f.baseDigest),
+];
+
 /**
- * `submit_root_entry` arguments after the client object, in order, from the
+ * `submit_claimed_root_entry` arguments after the client object, in order, from the
  * root half of a frozen artifact (`artifact.submitRoot`) or of a handover
  * (`buildHandover(...).args`): the same shape the EVM client takes.
  */
 export function submitRootArgs(s: SubmitRootArgs): (string | number | string[])[] {
-  const f = s.finality;
   const p = s.pending;
   return [
-    f.majorVersion, f.minorVersion, f.activeGeneration, f.lastPendingGeneration,
-    h(f.finalityMroot), h(f.lastPendingPolicyDigest), f.lastPendingPolicyStart,
-    h(f.reversibleBlocksMroot), f.qcClaimBlockNum, h(f.qcClaimFinalityDigest), f.qcClaimTimestamp,
-    f.timestamp, h(f.baseDigest),
+    ...finality(s.finality), ...finality(s.claimed),
     h(s.bits), `0x${hex(eip2537G2ToRaw(fromHex(s.signature)))}`,
     // keccak256 of each key of the signing policy, in its order: the EVM client's key identity, and the Sui client's.
     s.policyKeys.map(h),
@@ -87,10 +91,13 @@ export function proofArgs(artifact: any): (string | number | string[] | boolean[
 export type MoveArg = { object: string } | { type: string; value: string | number | boolean | (string | boolean)[] };
 export type MoveCall = { target: string; typeArguments: string[]; arguments: MoveArg[] };
 
-// The parameter types of `telos_client::submit_root_entry` after the client, and
+// The parameter types of `telos_client::submit_claimed_root_entry` after the client, and
 // of `vault::release_entry` / `expire_entry` between the client and the clock.
-const SUBMIT_ROOT_TYPES = [
+const FINALITY_TYPES = [
   'u32', 'u32', 'u32', 'u32', 'vector<u8>', 'vector<u8>', 'u32', 'vector<u8>', 'u32', 'vector<u8>', 'u32', 'u32', 'vector<u8>',
+];
+const SUBMIT_ROOT_TYPES = [
+  ...FINALITY_TYPES, ...FINALITY_TYPES,
   'vector<u8>', 'vector<u8>', 'vector<vector<u8>>', 'vector<u8>', 'vector<u8>', 'vector<u8>',
 ];
 const PROOF_TYPES = [
@@ -105,10 +112,10 @@ function typed(types: string[], values: unknown[]): MoveArg[] {
   return values.map((value, i) => ({ type: types[i], value: value as any }));
 }
 
-/** `submit_root_entry` on the client for a root half (an artifact's, or a handover's). */
+/** `submit_claimed_root_entry` on the client for a root half (an artifact's, or a handover's). */
 export function submitRootCall(pkg: string, telosClient: string, s: SubmitRootArgs): MoveCall {
   return {
-    target: `${pkg}::telos_client::submit_root_entry`,
+    target: `${pkg}::telos_client::submit_claimed_root_entry`,
     typeArguments: [],
     arguments: [{ object: telosClient }, ...typed(SUBMIT_ROOT_TYPES, submitRootArgs(s))],
   };

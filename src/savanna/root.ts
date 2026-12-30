@@ -11,7 +11,7 @@
  * keeps one until the owner's settled line lets it go; NEAR never lets go).
  *
  * Telos's finality tree only grows, and a root is the tree as of some block (the
- * block its certificate's claim names): a root as of the burn block or later
+ * block the claimed block claims in turn): a root as of the burn block or later
  * proves the withdrawal with a new branch. So when the frozen root is not
  * trusted and its signers no longer carry the vault's threshold, the proof is
  * moved onto another root that covers the burn — a policy handover's (stored for
@@ -84,13 +84,13 @@ export function signersCarry(submitRoot: SubmitRootArgs, policy: FinalizerPolicy
 
 type Certificate = { submitRoot: SubmitRootArgs; mroot: string; generation: number; asOf: number };
 
-/** A certificate's root and the block it is as of, or null for one that cannot serve (a transition stored without its pending half). */
+/** A certificate's root and the block it is as of, or null for one that cannot serve (stored without the claimed block its root is of). */
 function certificateOf(raw: unknown): Certificate | null {
   try {
     const submitRoot = frozenSubmitRoot(raw as any);
-    const asOf = Number(submitRoot.finality.qcClaimBlockNum);
+    const asOf = Number(submitRoot.claimed.qcClaimBlockNum);
     if (!Number.isSafeInteger(asOf)) return null;
-    return { submitRoot, mroot: bare(submitRoot.finality.finalityMroot), generation: Number(submitRoot.finality.activeGeneration), asOf };
+    return { submitRoot, mroot: bare(submitRoot.claimed.finalityMroot), generation: Number(submitRoot.finality.activeGeneration), asOf };
   } catch {
     return null;
   }
@@ -116,7 +116,7 @@ export async function chooseRoot(o: {
   exclude?: ReadonlySet<string>;
 }): Promise<SettleRoot> {
   const own = certificateOf(o.artifact.submitRoot);
-  if (!own) throw new Error('the artifact\'s own certificate is from a transition block without its pending half: refreeze it');
+  if (!own) throw new Error('the artifact\'s own certificate names no claimed block: it has to be frozen again');
   const frozen = (trusted: boolean, unavailable: string | null = null): SettleRoot => ({
     submitRoot: own.submitRoot, release: o.artifact.release, trusted, mroot: `0x${own.mroot}`, asOf: o.artifact.burnBlock,
     moved: false, source: 'frozen', unavailable,

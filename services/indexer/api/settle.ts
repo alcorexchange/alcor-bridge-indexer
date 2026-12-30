@@ -58,14 +58,14 @@ export const moveProof = (deps: Deps, artifact: WithdrawalArtifact) => (target: 
 };
 
 /** The stored handovers after `after` and up to `upTo`, as a walk takes them. */
-export function storedHandovers(deps: Deps, after: number, upTo: number): Handover[] {
+export function storedHandovers(deps: Deps, after: number, upTo = Number.MAX_SAFE_INTEGER): Handover[] {
   const out: Handover[] = [];
   for (const h of deps.store.handoversAfter(after)) {
     if (h.generation > upTo) break;
     try {
       out.push({ generation: h.generation, submitRoot: frozenSubmitRoot(JSON.parse(h.body).submitRoot) });
     } catch {
-      // one stored without its pending half cannot be walked
+      // one stored without its claimed block cannot be walked
     }
   }
   return out;

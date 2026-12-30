@@ -26,12 +26,13 @@ function cert(generation: number, signers: Uint8Array[], pending?: FinalizerPoli
   const keys = P.get(generation)!.finalizers.map((f) => f.publicKey);
   let bits = 0;
   keys.forEach((k, i) => { if (signers.includes(k)) bits |= 1 << i; });
+  const finality = {
+    majorVersion: 1, minorVersion: 0, activeGeneration: generation, lastPendingGeneration: pending?.generation ?? generation,
+    finalityMroot: zero, lastPendingPolicyDigest: zero, lastPendingPolicyStart: 1, reversibleBlocksMroot: zero,
+    qcClaimBlockNum: 1, qcClaimFinalityDigest: zero, qcClaimTimestamp: 2, timestamp: 3, baseDigest: zero,
+  };
   return {
-    finality: {
-      majorVersion: 1, minorVersion: 0, activeGeneration: generation, lastPendingGeneration: pending?.generation ?? generation,
-      finalityMroot: zero, lastPendingPolicyDigest: zero, lastPendingPolicyStart: 1, reversibleBlocksMroot: zero,
-      qcClaimBlockNum: 1, qcClaimFinalityDigest: zero, qcClaimTimestamp: 2, timestamp: 3, baseDigest: zero,
-    },
+    finality, claimed: finality,
     bits: `0x${bits.toString(16).padStart(2, '0')}`,
     signature: `0x${'00'.repeat(256)}`,
     policyKeys: keys.map((k) => `0x${id(k)}`),

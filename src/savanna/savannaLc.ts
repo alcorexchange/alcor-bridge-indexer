@@ -13,30 +13,51 @@ import type { SlotEpoch } from '../proof/pack.ts';
 import { decodeBlsPublicKeyRaw } from './encoding.ts';
 import { packFinalizerPolicy, type FinalizerPolicy } from './policyDiff.ts';
 import type { Qc, QcSig } from './qc.ts';
-import type { FinalityData } from './ship.ts';
-import { submitRootArgs } from './withdrawalProof.ts';
+import { submitRootArgs, type DigestBlock, type FinalityInputs } from './withdrawalProof.ts';
 
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 const bare = (s: string) => s.replace(/^0x/, '');
 
 export type QcHalf = { bits: string; sig: string };
 
+/** The contract's `finality_inputs`. */
+export type FinalityRow = {
+  major_version: number;
+  minor_version: number;
+  active_generation: number;
+  last_pending_generation: number;
+  finality_mroot: string;
+  last_pending_policy_digest: string;
+  last_pending_policy_start: number;
+  reversible_blocks_mroot: string;
+  qc_claim_block_num: number;
+  qc_claim_finality_digest: string;
+  qc_claim_timestamp: number;
+  timestamp: number;
+  base_digest: string;
+};
+
+const finalityRow = (f: FinalityInputs): FinalityRow => ({
+  major_version: f.majorVersion,
+  minor_version: f.minorVersion,
+  active_generation: f.activeGeneration,
+  last_pending_generation: f.lastPendingGeneration,
+  finality_mroot: bare(f.finalityMroot),
+  last_pending_policy_digest: bare(f.lastPendingPolicyDigest),
+  last_pending_policy_start: f.lastPendingPolicyStart,
+  reversible_blocks_mroot: bare(f.reversibleBlocksMroot),
+  qc_claim_block_num: f.qcClaimBlockNum,
+  qc_claim_finality_digest: bare(f.qcClaimFinalityDigest),
+  qc_claim_timestamp: f.qcClaimTimestamp,
+  timestamp: f.timestamp,
+  base_digest: bare(f.baseDigest),
+});
+
 export type SubmitRootData = {
-  finality: {
-    major_version: number;
-    minor_version: number;
-    active_generation: number;
-    last_pending_generation: number;
-    finality_mroot: string;
-    last_pending_policy_digest: string;
-    last_pending_policy_start: number;
-    reversible_blocks_mroot: string;
-    qc_claim_block_num: number;
-    qc_claim_finality_digest: string;
-    qc_claim_timestamp: number;
-    timestamp: number;
-    base_digest: string;
-  };
+  /** The block the certificate signs. */
+  finality: FinalityRow;
+  /** The block it claims, whose root the contract stores. */
+  claimed: FinalityRow;
   active: QcHalf;
   pending: { policy: string; qc: QcHalf } | null;
 };
@@ -48,33 +69,20 @@ function strongHalf(sig: QcSig, which: string): QcHalf {
   return { bits: hex(sig.strongVotes.bytes), sig: hex(sig.sig) };
 }
 
-/** `submitroot`'s `f`, `active` and `pending`, for the block `target` names. */
+/** `submitroot`'s `f`, `claimed`, `active` and `pending`: the certificate over `signed`, for the root of `claimed`. */
 export function savannaLcSubmitRoot(
   chain: SlotEpoch,
-  target: { finalityData: FinalityData; finalityMroot: string; timestamp: string | number },
-  lastPending: { digest: string; startSlot: number },
+  signed: DigestBlock,
+  claimed: DigestBlock,
   qc: Qc,
   activePolicy: FinalizerPolicy,
   pendingPolicy?: FinalizerPolicy,
 ): SubmitRootData {
   // Validates the halves against the block (transition or not) as a side effect.
-  const f = submitRootArgs(chain, target, lastPending, qc, activePolicy, pendingPolicy).finality;
+  const args = submitRootArgs(chain, signed, claimed, qc, activePolicy, pendingPolicy);
   return {
-    finality: {
-      major_version: f.majorVersion,
-      minor_version: f.minorVersion,
-      active_generation: f.activeGeneration,
-      last_pending_generation: f.lastPendingGeneration,
-      finality_mroot: bare(f.finalityMroot),
-      last_pending_policy_digest: bare(f.lastPendingPolicyDigest),
-      last_pending_policy_start: f.lastPendingPolicyStart,
-      reversible_blocks_mroot: bare(f.reversibleBlocksMroot),
-      qc_claim_block_num: f.qcClaimBlockNum,
-      qc_claim_finality_digest: bare(f.qcClaimFinalityDigest),
-      qc_claim_timestamp: f.qcClaimTimestamp,
-      timestamp: f.timestamp,
-      base_digest: bare(f.baseDigest),
-    },
+    finality: finalityRow(args.finality),
+    claimed: finalityRow(args.claimed),
     active: strongHalf(qc.activePolicySig, 'active'),
     pending: pendingPolicy && qc.pendingPolicySig
       ? { policy: hex(packFinalizerPolicy(pendingPolicy)), qc: strongHalf(qc.pendingPolicySig, 'pending') }

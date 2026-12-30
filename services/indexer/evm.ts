@@ -310,6 +310,7 @@ export class EvmFollower {
 
   async start(): Promise<void> {
     this.state.wiring = await this.verifyWiring();
+    if (this.chain.lightClient) this.store.rootsOfClient(this.chain.chainId, this.chain.lightClient);
     const saved = this.store.getNumber(this.scannedKey);
     const configured = this.fromBlock;
     let from = saved ?? configured;

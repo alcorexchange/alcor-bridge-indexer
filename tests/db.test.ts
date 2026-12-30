@@ -193,7 +193,7 @@ test('dropSpentDepositProofs removes the proofs of booked deposits only', () => 
   deposit(1, 'provable');
   BOOKED.forEach((status, i) => deposit(10 + i, status));
   store.upsertTransfer({ key: withdrawalKey(5), direction: 'withdrawal', ref: 5, status: 'released', src_block: 1, src_time: 1 });
-  store.putProof(withdrawalKey(5), 'withdrawal', '{}');
+  store.putProof(withdrawalKey(5), 'withdrawal', '{"submitRoot":{"claimed":{}}}');
   store.putProof(voidKey(5), 'void', '{}');
 
   assert.equal(store.dropSpentDepositProofs(), BOOKED.length);
@@ -201,4 +201,20 @@ test('dropSpentDepositProofs removes the proofs of booked deposits only', () => 
   assert.ok(store.hasProof(withdrawalKey(5)));
   assert.ok(store.hasProof(voidKey(5)));
   assert.equal(store.dropSpentDepositProofs(), 0);
+});
+
+test('a withdrawal proof without its claimed block is not one to send', () => {
+  const store = fresh();
+  store.putProof(withdrawalKey(8), 'withdrawal', JSON.stringify({ submitRoot: { finality: {} } }));
+  store.putProof(withdrawalKey(9), 'withdrawal', JSON.stringify({ submitRoot: { finality: {}, claimed: {} } }));
+  assert.equal(store.hasProof(withdrawalKey(8)), false);
+  assert.equal(store.hasProof(withdrawalKey(9)), true);
+  assert.ok(store.getProof(withdrawalKey(8)), 'still there to be moved onto a new root');
+});
+
+test('handovers without their claimed block do not fill the page', () => {
+  const store = fresh();
+  for (let g = 202; g <= 301; g++) store.putHandover(g, g, JSON.stringify({ submitRoot: { finality: {} } }));
+  store.putHandover(302, 302, JSON.stringify({ submitRoot: { finality: {}, claimed: {} } }));
+  assert.deepEqual(store.handoversAfter(201, 50).map((h) => h.generation), [302]);
 });

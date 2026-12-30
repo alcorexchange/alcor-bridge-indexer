@@ -36,12 +36,14 @@ function cert(o: { generation: number; signers: Uint8Array[]; n: number; asOf: n
   const keys = byGen.get(o.generation)!.finalizers.map((f) => f.publicKey);
   let bits = 0;
   keys.forEach((k, i) => { if (o.signers.includes(k)) bits |= 1 << i; });
+  const claimed = {
+    majorVersion: 1, minorVersion: 0, activeGeneration: o.generation, lastPendingGeneration: o.pending?.generation ?? o.generation,
+    finalityMroot: root(o.n), lastPendingPolicyDigest: zero, lastPendingPolicyStart: 1, reversibleBlocksMroot: zero,
+    qcClaimBlockNum: o.asOf, qcClaimFinalityDigest: zero, qcClaimTimestamp: 2, timestamp: 3, baseDigest: zero,
+  };
   return {
-    finality: {
-      majorVersion: 1, minorVersion: 0, activeGeneration: o.generation, lastPendingGeneration: o.pending?.generation ?? o.generation,
-      finalityMroot: root(o.n), lastPendingPolicyDigest: zero, lastPendingPolicyStart: 1, reversibleBlocksMroot: zero,
-      qcClaimBlockNum: o.asOf, qcClaimFinalityDigest: zero, qcClaimTimestamp: 2, timestamp: 3, baseDigest: zero,
-    },
+    finality: { ...claimed, finalityMroot: root(0xf0), qcClaimBlockNum: o.asOf + 1 },
+    claimed,
     bits: `0x${bits.toString(16).padStart(2, '0')}`,
     signature: `0x${'00'.repeat(256)}`,
     policyKeys: keys.map((k) => `0x${id(k)}`),
@@ -57,7 +59,7 @@ const H11 = handover(P11, [K[1], K[2], K[3]], 11, 1500);
 const H12 = handover(P12, [K[2], K[3], K[4], K[5]], 12, 1600);
 
 const artifact = (submitRoot: unknown): WithdrawalArtifact => ({
-  vault: `0x${nearAddress(VAULT)}`, burnBlock: 1000, rootBlock: 1001, certificateBlock: 1002, submitRoot,
+  vault: `0x${nearAddress(VAULT)}`, burnBlock: 1000, rootBlock: 1001, signedBlock: 1002, certificateBlock: 1003, submitRoot,
   release: {
     id: '744', domain: DOMAIN, token: `0x${nearAddress('usdc.near')}`, recipient: `0x${nearAddress('alice.near')}`,
     amount: '100', fee: '0', deadline: '2000000000', memo: '0x', recvSequence: '1', witness: zero,

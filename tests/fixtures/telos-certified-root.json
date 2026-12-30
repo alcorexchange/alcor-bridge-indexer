@@ -1,0 +1,38 @@
+{
+ "_comment": "Telos mainnet: block r, the block s claiming it and the certificate over s carried by c; finality data, header roots and slots as the chain served them.",
+ "r": 491077761,
+ "s": 491077762,
+ "c": 491077763,
+ "claimed": {
+  "major_version": 1,
+  "minor_version": 0,
+  "active_generation": 148,
+  "last_pending_generation": 148,
+  "finality_mroot": "c6f45eff1be6f8067429246b73ed3934532705a9a35fab5128c312edfa7116d8",
+  "last_pending_policy_digest": "a61c054fd7ce050bf9c8d7c7c8f8bb65b9cded603958db372bc234ca088ff489",
+  "last_pending_policy_start": 1687732846,
+  "reversible_blocks_mroot": "91ddaa366dc45848fabeb8e3a287717f85f04aa48b7311d0607d51b112685b18",
+  "qc_claim_block_num": 491077760,
+  "qc_claim_finality_digest": "2cd3adaab4c9a868512396dc37488fc76752c74b27d123eccbf600d4433a1861",
+  "qc_claim_timestamp": 1687748858,
+  "timestamp": 1687748859,
+  "base_digest": "c8429d8aa36a5c1e14ff16c91561157db8b56a3a1365092526fc9b93cc9381a1"
+ },
+ "finality": {
+  "major_version": 1,
+  "minor_version": 0,
+  "active_generation": 148,
+  "last_pending_generation": 148,
+  "finality_mroot": "25ac2e100e1756fcd3a53a29814cb9e9b37dbb889447d83edd3d7c38f3b369c1",
+  "last_pending_policy_digest": "a61c054fd7ce050bf9c8d7c7c8f8bb65b9cded603958db372bc234ca088ff489",
+  "last_pending_policy_start": 1687732846,
+  "reversible_blocks_mroot": "28006ee48229201b0532ade1e2b4e67e5e7c120bc0bb2df4af7e89fec8cc3764",
+  "qc_claim_block_num": 491077761,
+  "qc_claim_finality_digest": "d16ac5c91cc3dfb0b4b7c491228dcc82602bfb40fc4384687632858c956bd4f1",
+  "qc_claim_timestamp": 1687748859,
+  "timestamp": 1687748860,
+  "base_digest": "56cbe915db478841f3232e574b0e605696358eb426492da5ce7fe5d901e9f657"
+ },
+ "bits": "ffff1f",
+ "sig": "800a67a1338ff1d6c1349ac5903e0bf7e5d499fd8fdf7d473ea175cec21a6b9125f83b89ca8af830c20a4ea988af3c05cc1718bbe0670c4a95b8bfe00958773cb7e431063a26993d727d68db2ffe32d16f175000cd8da1b0c0dadb35f914f305202677cdb48c9986bfd982ec6534197ab42fb58a4d70e51c243d01612aea5fb6b92dcedcade6ef2a765ff44a963b1102dfcaa34668b162ff51c42f9b8bbcb780464f0a20838efcada04b4ca2fdf6fcb25a829d0cfdf7cf00d653ca0ad3789b0f"
+}

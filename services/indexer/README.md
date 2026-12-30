@@ -50,11 +50,11 @@ trace_history             ~36 days
 finality_data_history     ~8 days   <- the binding one
 ```
 
-`submitRoot` needs the full `finality_data` of the block carrying the root. So a
+`submitRoot` needs the full `finality_data` of the block carrying the root and of the one claiming it. So a
 burn that is not turned into an artifact inside eight days can no longer be
 proved from live data, however perfect the tree is. Freezing costs two kilobytes
-and happens about a second after the burn, because the certificate that signs
-the root arrives two blocks later.
+and happens about a second after the burn, because the certificate that makes
+the root final arrives three blocks later.
 
 **The deposit side has a tighter deadline, and it is not eight days.** A
 finalized proof carries a `parent_root` chain from the log's block up to a

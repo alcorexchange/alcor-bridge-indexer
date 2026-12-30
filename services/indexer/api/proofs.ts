@@ -10,7 +10,7 @@ import { proverootPositional } from '../../../src/proofs.ts';
 import { proverootArgs as polygonProveroot } from '../../../src/polygon/proof.ts';
 import { rebranch } from '../../../src/savanna/rebranch.ts';
 import type { WithdrawalArtifact } from '../../../src/savanna/withdrawalArtifact.ts';
-import { frozenSubmitRoot, type SubmitRootArgs } from '../../../src/savanna/withdrawalProof.ts';
+import { frozenSubmitRoot, namesClaimed, type SubmitRootArgs } from '../../../src/savanna/withdrawalProof.ts';
 import { SETTLEMENT_CHAIN, chainOfDomain, type Domain } from '../config.ts';
 import { BOOKED, withdrawalKey, type TransferRow } from '../db.ts';
 import { evmCatchUp, type CatchUp } from '../evmPolicy.ts';
@@ -64,6 +64,9 @@ async function proof(deps: Deps, key: string, payer: string | null): Promise<Rep
   if (!stored) return proofOnDemand(deps, row);
   if (stored.kind === 'withdrawal') {
     const artifact = JSON.parse(stored.body);
+    if (!namesClaimed(artifact.submitRoot)) {
+      return fail(404, 'PROOF_NOT_READY', 'the stored proof is of an older form; one still open is frozen again within minutes', { status: row.status });
+    }
     const far = chainOfDomain(deps.cfg, row.domain);
     if (far?.kind === 'sui') return suiWithdrawalProof(deps, row, artifact);
     if (far?.kind === 'near') return nearWithdrawalProof(deps, row, artifact);

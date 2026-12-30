@@ -2,6 +2,7 @@
 
 import { handoverCalls } from '../../../src/near/withdrawal.ts';
 import { handoverMessages } from '../../../src/ton/withdrawal.ts';
+import { namesClaimed } from '../../../src/savanna/withdrawalProof.ts';
 import { installPolicyCall, submitRootCall } from '../../../src/sui/withdrawal.ts';
 import { status } from './cache.ts';
 import type { Deps } from './deps.ts';
@@ -55,8 +56,8 @@ async function handovers(deps: Deps, stored: ({ generation: number; body: string
   const nearVault = await firstNearVault(deps);
   // And on one that shows TON, as the two messages a wallet sends the vault.
   const tonVault = await firstTonVault(deps);
-  const rows = stored.filter((h) => h !== undefined).map((h) => {
-    const body = JSON.parse(h.body);
+  // One stored without its claimed block is taken by no client: missing, like one never built.
+  const rows = stored.filter((h) => h !== undefined).map((h) => JSON.parse(h.body)).filter((body) => namesClaimed(body.submitRoot)).map((body) => {
     return {
       ...body,
       ...(nearVault ? { nearCalls: handoverCalls(nearVault, body.submitRoot) } : {}),

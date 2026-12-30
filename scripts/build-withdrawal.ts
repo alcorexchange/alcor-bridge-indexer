@@ -43,6 +43,7 @@ import {
   assembleWithdrawalArtifact,
   artifactToJson,
   locateRootBlocks,
+  ROOT_WINDOW,
 } from '../src/savanna/withdrawalArtifact.ts';
 import { antelopeRpc } from '../src/net/antelope.ts';
 import { requiredEnv } from '../src/env.ts';
@@ -68,14 +69,14 @@ const rpc = (path: string, body: unknown) => antelopeRpc(chain, path, body);
 //   R     the first block whose certificate claims `burn` (or, when none ever
 //         does, a block after it); the root it carries is the tree root as of
 //         that claim, and that is the root to submit
-//   C     the first block whose certificate claims R; it holds the signature over
-//         R's finality digest, which is what makes that root trustworthy
+//   S     the first certified block claiming R: a certificate over it makes R final
+//   C     the first block whose certificate claims S; it holds the signature
 
-const window = await fetchFinalityRange(SHIP, burn - 1, burn + 12);
-const { rBlock, cBlock, asOf } = locateRootBlocks(window, burn);
+const window = await fetchFinalityRange(SHIP, burn - 1, burn + ROOT_WINDOW);
+const { rBlock, sBlock, cBlock, asOf } = locateRootBlocks(window, burn);
 
 console.log(`burn block ${burn}`);
-console.log(`  root as of ${asOf} is carried by block ${rBlock}, signed by the certificate in ${cBlock}`);
+console.log(`  root as of ${asOf} is carried by block ${rBlock}, claimed by ${sBlock}, which the certificate in ${cBlock} signs`);
 
 // --- a tree that spans the burn block -----------------------------------------
 
@@ -97,7 +98,7 @@ if (carriedPolicies.length) {
   console.log(`  tracker restored with ${carriedPolicies.length} policies, no warm-up needed`);
 }
 
-/** Roots as of the blocks around the burn: R's claim, and the burn's own claim when nothing claims the burn. */
+/** Roots as of the blocks around the burn: R's claim, R itself, and the burn's own claim when nothing claims the burn. */
 const roots = new Map<number, string>();
 const started = Date.now();
 
@@ -107,7 +108,7 @@ const result = await buildTree({
   tree: start.tree,
   seedBlock: start.frontier.last_block,
   seedRoot: start.frontier.root,
-  to: asOf,
+  to: rBlock,
   // A checkpoint that carries policies already knows what a warm-up would teach.
   warmup: carriedPolicies.length ? 0 : WARMUP,
   tracker,
@@ -198,7 +199,7 @@ console.log(
 );
 
 console.log(`\nsubmitRoot arguments for block ${artifact.rootBlock}`);
-console.log(`  finalityMroot ${submitRoot.finality.finalityMroot}`);
+console.log(`  finalityMroot ${submitRoot.claimed.finalityMroot}`);
 console.log(
   `  policy generation ${submitRoot.finality.activeGeneration}, ` +
     `last pending ${submitRoot.finality.lastPendingGeneration}`,

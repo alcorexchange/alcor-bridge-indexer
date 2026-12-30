@@ -97,7 +97,7 @@ function handoversBetween(store: Store, after: number, upTo: number): (Handover 
       const submitRoot = frozenSubmitRoot((JSON.parse(h.body) as { submitRoot: SubmitRootArgs }).submitRoot);
       if (submitRoot.pending.policy !== '0x') out.push({ generation: h.generation, telosBlock: h.block, submitRoot });
     } catch {
-      // stored without its pending half
+      // stored without its claimed block
     }
   }
   return out;

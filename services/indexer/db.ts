@@ -480,9 +480,11 @@ export class Store {
         body       TEXT    NOT NULL
       );
 
-      -- Roots an EVM light client has accepted, PER CHAIN. Never pruned: the
-      -- mapping on chain is never cleared either, and this is what tells a
-      -- settlement it can take the 135k-gas path instead of paying for a root.
+      -- Roots an EVM light client has accepted, PER CHAIN. Never pruned while
+      -- the chain keeps its light client: the mapping on chain is never cleared
+      -- either, and this is what tells a settlement it can take the 135k-gas
+      -- path instead of paying for a root. A new light client trusts none of
+      -- them (rootsOfClient).
       --
       -- The domain column is not decoration. A root is trusted on the chain it
       -- was submitted to and nowhere else, and this table used to key on mroot
@@ -1410,9 +1412,12 @@ export class Store {
       .all(limit) as ProofRow[];
   }
 
+  /** Whether a proof that can be sent is stored: a withdrawal's without its claimed block is taken by no client. */
   hasProof(key: string): boolean {
     return (
-      (this.db.prepare('SELECT 1 FROM proofs WHERE key = ?').get(key) as unknown) !== undefined
+      (this.db
+        .prepare("SELECT 1 FROM proofs WHERE key = ? AND (kind <> 'withdrawal' OR json_extract(body, '$.submitRoot.claimed') IS NOT NULL)")
+        .get(key) as unknown) !== undefined
     );
   }
 
@@ -1512,12 +1517,12 @@ export class Store {
   }
 
   /**
-   * The stored handovers above `generation`, oldest first; all of them without
-   * `limit`: a walk planned over a part misses the newest, the one it jumps to.
+   * The stored handovers above `generation` a client can take (those that name their claimed block), oldest first;
+   * all of them without `limit`: a walk planned over a part misses the newest, the one it jumps to.
    */
   handoversAfter(generation: number, limit = -1): { generation: number; block: number; body: string }[] {
     return this.db
-      .prepare('SELECT generation, block, body FROM handovers WHERE generation > ? ORDER BY generation LIMIT ?')
+      .prepare("SELECT generation, block, body FROM handovers WHERE generation > ? AND json_extract(body, '$.submitRoot.claimed') IS NOT NULL ORDER BY generation LIMIT ?")
       .all(generation, limit) as { generation: number; block: number; body: string }[];
   }
 
@@ -1536,6 +1541,14 @@ export class Store {
          ON CONFLICT(mroot, domain) DO UPDATE SET block = COALESCE(excluded.block, roots.block)`,
       )
       .run(mroot.toLowerCase(), domain, slot, block, evmBlock, Math.floor(Date.now() / 1000));
+  }
+
+  /** The light client `domain`'s roots are read from: when it is another than before, the roots of the one before go. */
+  rootsOfClient(domain: number, lightClient: string): void {
+    const key = `roots:${domain}`;
+    if (this.getMeta(key) === lightClient.toLowerCase()) return;
+    this.db.prepare('DELETE FROM roots WHERE domain = ?').run(domain);
+    this.setMeta(key, lightClient.toLowerCase());
   }
 
   /**

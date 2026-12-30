@@ -1273,8 +1273,8 @@ the sender vouches for nothing and only pays gas.
             "telosBlock": 491407774,
             "submitRoot": {
               "to": "0xd6716330ce88b83b4d35b516e5b0abc2536c5651",
-              "signature": "submitRoot((uint32,…),bytes,bytes,bytes32[],(bytes,bytes,bytes))",
-              "args": { "finality": { "…": "…" }, "bits": "0x…", "signature": "0x…", "policyKeys": ["0x…"], "pending": { "policy": "0x…", "bits": "0x…", "signature": "0x…" } },
+              "signature": "submitRoot((uint32,…),(uint32,…),bytes,bytes,bytes32[],(bytes,bytes,bytes))",
+              "args": { "finality": { "…": "…" }, "claimed": { "…": "…" }, "bits": "0x…", "signature": "0x…", "policyKeys": ["0x…"], "pending": { "policy": "0x…", "bits": "0x…", "signature": "0x…" } },
               "gas": 2200000
             },
             "installPolicy": {
@@ -2217,7 +2217,7 @@ For a withdrawal to Sui the body has a `sui` object instead of `hard`/`light`:
     "package": "0x…", "telosClient": "0x…", "vault": "0x…", "coinType": "0x…::sui::SUI",
     "signingGeneration": 197, "seatedGeneration": 190, "catchUp": null, "unavailable": null,
     "calls": {
-      "submitRoot": { "target": "0x…::telos_client::submit_root_entry", "typeArguments": [], "arguments": [{ "object": "0x…" }, { "type": "u32", "value": 1 }, …] },
+      "submitRoot": { "target": "0x…::telos_client::submit_claimed_root_entry", "typeArguments": [], "arguments": [{ "object": "0x…" }, { "type": "u32", "value": 1 }, …] },
       "release":    { "target": "0x…::vault::release_entry", "typeArguments": ["0x…::sui::SUI"], "arguments": [{ "object": "0x…" }, …, { "object": "0x6" }] },
       "expire":     { "target": "0x…::vault::expire_entry", "typeArguments": [], "arguments": […] }
     }
@@ -2260,7 +2260,7 @@ wallet sends to the vault, in order.
     "calls": [
       { "contract": "alcor-bridge.near", "method": "register_key", "args": { "key": "<base64>", "pop": "<base64>" },
         "deposit": "10000000000000000000000", "gas": "100000000000000" },
-      { "contract": "alcor-bridge.near", "method": "submit_root", "args": { "finality": { … }, "bits": "…", "signature": "…", "policy_keys": […],
+      { "contract": "alcor-bridge.near", "method": "submit_root", "args": { "finality": { … }, "claimed": { … }, "bits": "…", "signature": "…", "policy_keys": […],
         "pending_policy": null, "pending_bits": null, "pending_signature": null }, "deposit": "…", "gas": "…" },
       { "contract": "alcor-bridge.near", "method": "release", "args": { "proof": { … }, "token": "NEAR", "recipient": "alice.near" },
         "deposit": "…", "gas": "…" }
@@ -2351,7 +2351,7 @@ and then over the fewest: a proof's `catchUp` is this endpoint with
 one; a generation whose handover could not be built is missing.
 
 On an instance with Sui each also has `suiCalls`: the two Move calls
-(`submit_root_entry`, `install_policy`) in the same shape as above. Anyone may
+(`submit_claimed_root_entry`, `install_policy`) in the same shape as above. Anyone may
 send them; the first withdrawal after a quiet spell usually does.
 
 On an instance with NEAR each also has `nearCalls`: `submit_root` and
@@ -2388,7 +2388,7 @@ them: [Deposit addresses](#deposit-addresses-deposits-from-other-chains-no-walle
     "gas": "~1.05M",
     "submitRootTo": "0x…",
     "releaseTo":    "0x…",
-    "submitRoot": { "finality": { … }, "bits": "0x…", "signature": "0x…",
+    "submitRoot": { "finality": { … }, "claimed": { … }, "bits": "0x…", "signature": "0x…",
                     "policyKeys": ["0x…"],
                     "pending": { "policy": "0x", "bits": "0x", "signature": "0x" } },
     "release": { "id": "1", "domain": "1", "token": "0x…", … }
@@ -2424,8 +2424,12 @@ await writeContract({ address: p.light.releaseTo, abi: withdrawalsAbi,
 const s = p.hard.submitRoot
 await writeContract({ address: p.hard.releaseTo, abi: withdrawalsAbi,
                       functionName: 'submitAndRelease',
-                      args: [s.finality, s.bits, s.signature, s.policyKeys, s.pending, p.hard.release] })
+                      args: [s.finality, s.claimed, s.bits, s.signature, s.policyKeys, s.pending, p.hard.release] })
 ```
+
+`finality` is the block the certificate signs and `claimed` the block it claims,
+both in the same shape; the root that becomes trusted is `claimed.finalityMroot`,
+the one `release` folds to.
 
 `pending` is the second half of the certificate when the root comes from a
 finalizer-policy transition block, and three empty `0x` values otherwise. Pass it

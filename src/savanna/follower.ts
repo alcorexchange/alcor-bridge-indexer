@@ -8,8 +8,9 @@
  * around one burn. What the follower keeps is what a `submitroot` needs and
  * nothing else:
  *
- *   window      finality data of recent blocks: a root's digest fields, and who
- *               claims whom (a root's certificate is in the block claiming it)
+ *   window      finality data of recent blocks: their digest fields, and who
+ *               claims whom (a block's certificate is in the block claiming it,
+ *               and makes final the block it claims itself: the root is that one's)
  *   policies    every finalizer policy by generation, with its keys
  *   tracker     the last pending policy's digest and start slot, level 2 of
  *               every digest
@@ -31,7 +32,7 @@ import { fetchFinalityData, fetchFinalityRange, fetchStatus, type FinalityData }
 const hex = (b: Uint8Array) => Buffer.from(b).toString('hex');
 
 export type CertifiedRoot = {
-  /** The block the root is as of: savannalc's row number. */
+  /** The block the root is as of, the one the claimed block claims: savannalc's row number. */
   asOf: number;
   root: string;
   transition: boolean;
@@ -212,15 +213,19 @@ export class SavannaFollower {
   }
 
   /**
-   * `submitroot` for block `r`, checked here first: digest rebuilt and equal to
-   * the one the claiming block says was signed, certificate verified. Undefined
-   * when `r` has no strong certificate among final blocks yet, or is a
-   * transition block savannalc would refuse.
+   * `submitroot` with the certificate over block `s`, for the root of the block
+   * `s` claims, checked here first: digest rebuilt and equal to the one the
+   * claiming block says was signed, certificate verified. Undefined when `s` has
+   * no strong certificate among final blocks yet, when the block it claims is not
+   * in the window, or when `s` is a transition block savannalc would refuse.
    */
-  async certifiedRoot(r: number): Promise<CertifiedRoot | undefined> {
-    const fd = this.window.get(r);
-    const c = this.claimer(r);
-    if (!fd || c === undefined || r > this.final) return undefined;
+  async certifiedRoot(s: number): Promise<CertifiedRoot | undefined> {
+    const fd = this.window.get(s);
+    const c = this.claimer(s);
+    if (!fd || c === undefined || s > this.final) return undefined;
+    const r = fd.latest_qc_claim_block_num;
+    const fdR = this.window.get(r);
+    if (!fdR) return undefined;
 
     const transition = fd.active_finalizer_policy_generation !== fd.last_pending_finalizer_policy_generation;
     const lastPending = await this.lastPendingOf(fd.last_pending_finalizer_policy_generation);
@@ -232,45 +237,55 @@ export class SavannaFollower {
     const qc = await this.qcIn(c);
     if (!qc || !isStrongQc(qc)) return undefined;
 
-    const header = await antelopeRpc(this.chain, '/v1/chain/get_block', { block_num_or_id: r });
+    const [header, claimedHeader] = await Promise.all(
+      [s, r].map((n) => antelopeRpc(this.chain, '/v1/chain/get_block', { block_num_or_id: n })),
+    );
     const slot = timestampToSlot(this.chain, header.timestamp);
-    const root: string = header.action_mroot; // the finality root as of the block r claims
+    const root: string = claimedHeader.action_mroot; // the finality root as of the block r claims
     const signing = await this.policyOf(fd.active_finalizer_policy_generation);
     const pending = transition ? await this.policyOf(fd.last_pending_finalizer_policy_generation) : undefined;
 
-    const target = { finalityData: fd, finalityMroot: root, timestamp: slot };
+    const signed = { finalityData: fd, finalityMroot: header.action_mroot, timestamp: slot, lastPending };
+    const claimed = {
+      finalityData: fdR,
+      finalityMroot: root,
+      timestamp: fd.latest_qc_claim_timestamp,
+      lastPending: await this.lastPendingOf(fdR.last_pending_finalizer_policy_generation),
+    };
     const digest = finalityDigest(this.chain, {
-      ...target, lastPendingPolicyDigest: lastPending.digest, lastPendingPolicyStartSlot: lastPending.startSlot,
+      ...signed, lastPendingPolicyDigest: lastPending.digest, lastPendingPolicyStartSlot: lastPending.startSlot,
     });
     if (digest !== this.window.get(c)!.latest_qc_claim_finality_digest) {
-      throw new Error(`block ${r}: rebuilt digest ${digest} is not the one block ${c} says was signed`);
+      throw new Error(`block ${s}: rebuilt digest ${digest} is not the one block ${c} says was signed`);
     }
     const check = verifyQc(qc, signing, pending, Buffer.from(digest, 'hex'));
-    if (!check.ok) throw new Error(`block ${r}: certificate does not verify locally: ${check.reason}`);
+    if (!check.ok) throw new Error(`block ${s}: certificate does not verify locally: ${check.reason}`);
 
     return {
-      asOf: fd.latest_qc_claim_block_num,
+      asOf: fdR.latest_qc_claim_block_num,
       root,
       transition,
-      data: savannaLcSubmitRoot(this.chain, target, lastPending, qc, signing, pending),
+      data: savannaLcSubmitRoot(this.chain, signed, claimed, qc, signing, pending),
     };
   }
 
   /**
-   * The root to prove an action in `block` against: the first final block
-   * after `after` (by default `block` itself), signed strongly by the
-   * generation the light client holds, whose root covers `block`. Undefined
-   * until the stream has reached one.
+   * The root to prove an action in `block` against: from the first final block
+   * after `after` (by default `block` itself), signed strongly by the generation
+   * the light client holds, that claims a block whose root covers `block`.
+   * Undefined until the stream has reached one.
    *
    * An `after` far past `block` proves an old action into a recent root — the
    * tree branch is longer, the root is one the window still has.
    */
   async rootCovering(block: number, held: number, after = block): Promise<CertifiedRoot | undefined> {
-    for (let r = after + 1; this.window.has(r) && r <= this.final; r++) {
-      const fd = this.window.get(r)!;
-      if (fd.active_finalizer_policy_generation !== held || fd.latest_qc_claim_block_num < block) continue;
-      const s = await this.certifiedRoot(r);
-      if (s) return s;
+    for (let s = after + 1; this.window.has(s) && s <= this.final; s++) {
+      const fd = this.window.get(s)!;
+      if (fd.active_finalizer_policy_generation !== held) continue;
+      const claimed = this.window.get(fd.latest_qc_claim_block_num);
+      if (!claimed || claimed.latest_qc_claim_block_num < block) continue;
+      const root = await this.certifiedRoot(s);
+      if (root) return root;
     }
     return undefined;
   }
@@ -344,5 +359,5 @@ export const submitRootAction = (lightClient: string, payer: string, s: Certifie
   account: lightClient,
   name: 'submitroot',
   actor: payer,
-  data: { payer, f: s.data.finality, active: s.data.active, pending: s.data.pending },
+  data: { payer, f: s.data.finality, claimed: s.data.claimed, active: s.data.active, pending: s.data.pending },
 });

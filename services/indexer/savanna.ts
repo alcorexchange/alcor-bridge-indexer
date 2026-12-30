@@ -10,7 +10,7 @@
  * the root. So a burn that is not turned into an artifact inside that window can
  * no longer be proved from live data, whatever the tree says. Freezing costs two
  * kilobytes and happens about a second after the burn, because the certificate
- * that signs the root arrives two blocks later.
+ * that makes the root final arrives three blocks later.
  *
  * ## Why the tree and the freezer are one process
  *
@@ -31,9 +31,9 @@ import { existsSync } from 'node:fs';
 
 import type { IndexerConfig } from './config.ts';
 import { leafWindowBlocks } from './config.ts';
-import { Store, withdrawalKey, depositKey, externalToken } from './db.ts';
+import { SETTLED, Store, withdrawalKey, depositKey, externalToken } from './db.ts';
 import { LeafStore, alignLeaves } from '../../src/savanna/leaves.ts';
-import { recentRoots, treeThrough } from '../../src/savanna/rebranch.ts';
+import { rebranch, recentRoots, treeThrough } from '../../src/savanna/rebranch.ts';
 import { antelopeBurns, bridgeAbi, readBridgeEvents } from './bridgeActions.ts';
 import { applyBridgeEvents } from './ledgerEvents.ts';
 import { learnNearName } from './nearVault.ts';
@@ -47,7 +47,7 @@ import {
   saveCheckpoint,
   newestCheckpointAtOrBefore,
 } from '../../src/savanna/frontier.ts';
-import { fetchFinalityRange, fetchRange, type ShipBlock } from '../../src/savanna/ship.ts';
+import { fetchFinalityRange, fetchRange, fetchStatus, type ShipBlock } from '../../src/savanna/ship.ts';
 import { decodeTraces, type ActionTrace } from '../../src/savanna/traces.ts';
 import { BeforeRetention, findPolicyPublication } from '../../src/savanna/policyChain.ts';
 import { FailureStreak } from './streak.ts';
@@ -55,10 +55,12 @@ import { assembleHandover } from '../../src/savanna/handover.ts';
 import {
   assembleWithdrawalArtifact,
   artifactToJson,
+  certifyRoot,
   locateRootBlocks,
+  ROOT_WINDOW,
   type WithdrawalArtifact,
 } from '../../src/savanna/withdrawalArtifact.ts';
-import { blockWdlogs, type BlockWdlog } from '../../src/savanna/withdrawalProof.ts';
+import { blockWdlogs, namesClaimed, type BlockWdlog } from '../../src/savanna/withdrawalProof.ts';
 import {
   decodePolicy,
   encodePolicy,
@@ -433,12 +435,15 @@ export class SettlementFollower {
    * than that can only catch up from what is stored here.
    */
   private async freezeHandover(generation: number, block: number): Promise<boolean> {
-    // One stored before 2026-10-20 may be the certificate over P itself, whose
+    // One stored without its claimed block, which every client asks for, is built again too. One stored before 2026-10-20 may be the certificate over P itself, whose
     // claim does not reach P: the policy it names is not final there, and the
     // light clients now record nothing from it. Built
     // again while state-history still holds the window; kept as it is if not.
     const existing = this.store.getHandover(generation);
-    if (existing && settlesPolicy(JSON.parse(existing.body))) return true;
+    if (existing) {
+      const h = JSON.parse(existing.body);
+      if (settlesPolicy(h) && namesClaimed(h.submitRoot)) return true;
+    }
     const stored = this.store.getPolicy(generation);
     if (!stored) return false;
     try {
@@ -460,15 +465,12 @@ export class SettlementFollower {
       console.log(`[savanna] handover to generation ${generation} ${existing ? 'rebuilt' : 'stored'} (block ${block}, certified ${h.transition})`);
       return true;
     } catch (err) {
-      // An old one past state-history stays as it was: nothing to report again.
-      if (existing) {
-        this.handoversGone.add(generation);
-        return true;
-      }
       // Its blocks, or the generation it hands over FROM, are older than what
-      // state-history holds: permanent, and nothing here can change it. Said once, not filed.
+      // state-history holds: permanent, and nothing here can change it. Said once, not filed;
+      // one already stored stays as it was, with nothing to say.
       if (err instanceof BeforeRetention) {
         this.handoversGone.add(generation);
+        if (existing) return true;
         console.log(`[savanna] handover to generation ${generation} cannot be built: ${err.message}`);
         return false;
       }
@@ -506,11 +508,11 @@ export class SettlementFollower {
     try {
       for (const [burn, p] of [...this.pending]) {
         const window = [...this.recent.values()].filter(
-          (b) => b.this_block.block_num >= burn - 1 && b.this_block.block_num <= burn + 12,
+          (b) => b.this_block.block_num >= burn - 1 && b.this_block.block_num <= burn + ROOT_WINDOW,
         );
-        let asOf: number;
+        let root: { asOf: number; rBlock: number };
         try {
-          ({ asOf } = locateRootBlocks(window, burn)); // not yet signed? throws, and we wait
+          root = locateRootBlocks(window, burn); // not yet signed? throws, and we wait
         } catch {
           if (now - p.firstSeen > FREEZE_PATIENCE) {
             this.pending.delete(burn);
@@ -521,8 +523,8 @@ export class SettlementFollower {
           }
           continue;
         }
-        // The certificate is there; the tree is not as far as its claim yet.
-        if (!this.roots.has(asOf)) continue;
+        // The certificate is there; the tree is not as far as the claimed block yet.
+        if (!this.roots.has(root.asOf) || !this.roots.has(root.rBlock)) continue;
 
         this.pending.delete(burn);
         await this.freeze(burn, p, window);
@@ -604,7 +606,7 @@ export class SettlementFollower {
     // would correct it from the table later, but a history that reads "just now"
     // for an hour is a history somebody screenshots.
     const burnedAt = slotToUnix(this.cfg.savanna, r.timestamp);
-    this.store.putProof(key, 'withdrawal', body);
+    this.store.replaceProof(key, 'withdrawal', body);
     learnNearName(this.store, r);
     this.store.upsertTransfer({
       key,
@@ -767,7 +769,8 @@ export class SettlementFollower {
     const now = Math.floor(Date.now() / 1000);
     for (const w of wdraws) {
       const key = withdrawalKey(String(w.id));
-      const hasProof = this.store.hasProof(key);
+      const stored = this.store.getProof(key);
+      const hasProof = stored !== undefined;
       const antelope = vaults.has(String(w.domain));
       // An Antelope vault settles an id on release and on expiry alike, and only
       // Telos learns which by the refund that follows. A release is impossible
@@ -796,8 +799,14 @@ export class SettlementFollower {
         fee: String(w.fee),
       });
 
-      if (!antelope && !hasProof && Number(w.status) === 0) {
-        if (await this.freezeByReplay(Number(w.block_num), Number(w.id))) froze++;
+      if (!antelope && Number(w.status) === 0) {
+        // The ledger keeps an EVM withdrawal at 0 after it was paid: only the
+        // row here, which the far chain's releases move, says it is over.
+        const over = SETTLED.includes(this.store.getTransfer(key)!.status);
+        if (!over && !this.store.hasProof(key)) {
+          const old = stored && (JSON.parse(stored.body) as WithdrawalArtifact);
+          if (await this.freezeByReplay(Number(w.block_num), Number(w.id), old)) froze++;
+        }
       }
     }
 
@@ -861,12 +870,21 @@ export class SettlementFollower {
    * two halves that cannot be local are the block's traces and the finality data
    * around it, and those are exactly what retention takes away, so this either
    * works within the window or reports that it never will.
+   *
+   * With an `old` artifact, whose certificate no client takes any more, there is
+   * a way past retention: its proof of the burn stands, and is moved onto a root
+   * certified now.
    */
-  private async freezeByReplay(burn: number, id: number): Promise<boolean> {
+  private async freezeByReplay(burn: number, id: number, old?: WithdrawalArtifact): Promise<boolean> {
     try {
-      const window = await fetchFinalityRange(this.cfg.ship, burn - 1, burn + 12);
+      const floor = (await fetchStatus(this.cfg.ship)).finalityDataBegin;
+      if (old && floor !== undefined && burn - 1 < floor) {
+        await this.moveOntoRecent(old, id);
+        return true;
+      }
+      const window = await fetchFinalityRange(this.cfg.ship, burn - 1, burn + ROOT_WINDOW);
       const { rBlock, asOf } = locateRootBlocks(window, burn);
-      const { tree, rootAt } = await this.treeAt(asOf, burn);
+      const { tree, rootAt } = await this.treeAt(rBlock, burn);
       const root = rootAt(asOf);
 
       // The chain's own opinion of this root, before anything is built on it.
@@ -901,6 +919,25 @@ export class SettlementFollower {
       console.log(`[savanna] backfill failed for withdrawal ${id}: ${(err as Error).message}`);
       return false;
     }
+  }
+
+  /** An open withdrawal's old artifact, its proof moved onto a root of the last blocks and stored with that root's certificate. */
+  private async moveOntoRecent(old: WithdrawalArtifact, id: number): Promise<void> {
+    const from = this.state.at - 2 * ROOT_WINDOW;
+    const window = [...this.recent.values()].filter((b) => b.this_block.block_num >= from && b.this_block.block_num <= this.state.at);
+    const blocks = locateRootBlocks(window, from);
+    const submitRoot = await certifyRoot({
+      chain: this.cfg.savanna, window, rootAt: (n) => this.rootAt(n), tracker: this.tracker,
+      policyFor: (g, block) => this.policyFor(g, block),
+      rawBlock: (n) => antelopeRpc(this.cfg.savanna, '/v1/chain/get_raw_block', { block_num_or_id: n }),
+    }, blocks);
+    const moved = rebranch(this.cfg.savanna, this.cfg.checkpointDir, this.leaves, old, { mroot: submitRoot.claimed.finalityMroot, block: blocks.asOf });
+    const artifact: WithdrawalArtifact = {
+      ...old, rootBlock: blocks.rBlock, signedBlock: blocks.sBlock, certificateBlock: blocks.cBlock,
+      submitRoot, release: { ...old.release, ...moved },
+    };
+    this.store.replaceProof(withdrawalKey(String(id)), 'withdrawal', artifactToJson(artifact));
+    console.log(`[savanna] withdrawal ${id} moved onto the root of block ${blocks.rBlock}`);
   }
 
   /**

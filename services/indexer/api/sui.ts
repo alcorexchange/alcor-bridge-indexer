@@ -28,7 +28,7 @@ function suiVaultSoon(graphql: string[], vault: string): Promise<VaultState> {
 
 /**
  * A withdrawal's release on Sui, as the Move calls a wallet makes: the root
- * first (`submit_root_entry`, a root already trusted is trusted again), then
+ * first (`submit_claimed_root_entry`, a root already trusted is trusted again), then
  * `release_entry<coin>` before the deadline or `expire_entry` after it. Both in
  * one programmable transaction is the usual way.
  *
@@ -36,7 +36,7 @@ function suiVaultSoon(graphql: string[], vault: string): Promise<VaultState> {
  * signer (Move has no proof-of-possession path), so it may lag Telos by many
  * generations: a lag alone asks for nothing. Only when the certificate does not
  * verify as the client stands does `catchUp` name the handovers to walk first —
- * the fewest, `/v1/handovers?generations=…` (`suiCalls`: `submit_root_entry`
+ * the fewest, `/v1/handovers?generations=…` (`suiCalls`: `submit_claimed_root_entry`
  * and `install_policy` each). When no walk makes it verify, `unavailable` says
  * why.
  */

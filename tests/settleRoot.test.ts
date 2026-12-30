@@ -15,15 +15,16 @@ const BSC = '56';
 const root = (n: number) => `0x${n.toString(16).padStart(64, '0')}`;
 
 /** A certificate of root `n`, as of block `asOf`, signed by generation `generation` (a handover's when `pendingTo`). */
-function certificate(asOf: number, n: number, generation: number, pendingTo?: number, withPending = true) {
+function certificate(asOf: number, n: number, generation: number, pendingTo?: number, withClaimed = true) {
   return {
-    finality: { majorVersion: 1, minorVersion: 0, activeGeneration: generation, lastPendingGeneration: pendingTo ?? generation, finalityMroot: root(n), qcClaimBlockNum: asOf },
+    finality: { majorVersion: 1, minorVersion: 0, activeGeneration: generation, lastPendingGeneration: pendingTo ?? generation, finalityMroot: root(0xf0), qcClaimBlockNum: asOf + 1 },
+    ...(withClaimed ? { claimed: { finalityMroot: root(n), qcClaimBlockNum: asOf } } : {}),
     bits: '0x01', policyKeys: [], signature: '0x',
-    ...(pendingTo && withPending ? { pending: { policy: '0x00', bits: '0x01', signature: '0x' } } : {}),
+    pending: pendingTo ? { policy: '0x00', bits: '0x01', signature: '0x' } : { policy: '0x', bits: '0x', signature: '0x' },
   } as any;
 }
 const artifact = (burn: number, n: number, generation: number, domain = TON): WithdrawalArtifact => ({
-  burnBlock: burn, rootBlock: burn + 1, certificateBlock: burn + 2, vault: '0x00',
+  burnBlock: burn, rootBlock: burn + 1, signedBlock: burn + 2, certificateBlock: burn + 3, vault: '0x00',
   submitRoot: certificate(burn, n, generation),
   release: { domain, treeSiblings: ['frozen'], treePath: '1', finalityMroot: root(n) } as any,
 });

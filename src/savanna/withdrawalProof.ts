@@ -1,8 +1,9 @@
 /**
  * Assembling the two Ethereum-side arguments that settle a withdrawal.
  *
- * `TelosLightClient.submitRoot` takes a block's finality digest components and a
- * quorum certificate; it costs a BLS pairing and is paid once per root.
+ * `TelosLightClient.submitRoot` takes the finality digest components of the
+ * block a quorum certificate signs and of the block it claims, whose root is the
+ * one trusted; it costs a BLS pairing and is paid once per root.
  * `AlcorWithdrawals.release` then folds one action into that root, which is
  * cheap. Everything here is the off-chain half of those two.
  *
@@ -17,7 +18,7 @@
  *                               finality leaf
  *                                     │ branch over the finality tree
  *                                     ▼
- *                               finality_mroot   ← signed by the finalizers
+ *                               finality_mroot   ← of the block the signed block claims
  *
  * Every fold is checked here before anything is submitted. A proof that leaves
  * this module is one the contracts should accept; if they then reject it, the
@@ -37,6 +38,7 @@ import {
   savannaWitness,
   type ActionTrace,
 } from './traces.ts';
+import { finalityDigest } from './finality.ts';
 import { finalityLeafBytes } from './tree.ts';
 import type { Qc, QcSig } from './qc.ts';
 import { rawG2ToEip2537 } from './encoding.ts';
@@ -177,23 +179,32 @@ function memoAt(d: Uint8Array, offset: number): Uint8Array {
   return d.subarray(i, i + length);
 }
 
+/** What one block's finality digest is made of — `TelosLightClient.FinalityInputs`. */
+export type FinalityInputs = {
+  majorVersion: number;
+  minorVersion: number;
+  activeGeneration: number;
+  lastPendingGeneration: number;
+  finalityMroot: string;
+  lastPendingPolicyDigest: string;
+  lastPendingPolicyStart: number;
+  reversibleBlocksMroot: string;
+  qcClaimBlockNum: number;
+  qcClaimFinalityDigest: string;
+  qcClaimTimestamp: number;
+  timestamp: number;
+  baseDigest: string;
+};
+
 /** Arguments for `TelosLightClient.submitRoot`. */
 export type SubmitRootArgs = {
-  finality: {
-    majorVersion: number;
-    minorVersion: number;
-    activeGeneration: number;
-    lastPendingGeneration: number;
-    finalityMroot: string;
-    lastPendingPolicyDigest: string;
-    lastPendingPolicyStart: number;
-    reversibleBlocksMroot: string;
-    qcClaimBlockNum: number;
-    qcClaimFinalityDigest: string;
-    qcClaimTimestamp: number;
-    timestamp: number;
-    baseDigest: string;
-  };
+  /** The block the certificate signs. */
+  finality: FinalityInputs;
+  /**
+   * The block it claims, which the certificate makes final: its `finalityMroot`
+   * is the root that becomes trusted, the tree as of its own `qcClaimBlockNum`.
+   */
+  claimed: FinalityInputs;
   /** Participation bitset, LSB-first per byte, as the contract walks it. */
   bits: string;
   /**
@@ -235,15 +246,14 @@ export type SubmitRootArgs = {
  * `submitRoot` as `cast` names it. The struct's field order is checked against
  * the Solidity by `tools/struct-alignment.py`.
  */
-export const SUBMIT_ROOT_SIG =
-  'submitRoot((uint32,uint32,uint32,uint32,bytes32,bytes32,uint32,bytes32,uint32,bytes32,uint32,uint32,bytes32),bytes,bytes,bytes32[],(bytes,bytes,bytes))';
+const FINALITY_SIG = '(uint32,uint32,uint32,uint32,bytes32,bytes32,uint32,bytes32,uint32,bytes32,uint32,uint32,bytes32)';
+export const SUBMIT_ROOT_SIG = `submitRoot(${FINALITY_SIG},${FINALITY_SIG},bytes,bytes,bytes32[],(bytes,bytes,bytes))`;
 
 const tuple = (...parts: (string | number)[]) => `(${parts.join(',')})`;
 
 /** `submitRoot`'s arguments as the strings `cast` takes, in order. */
 export function submitRootCastArgs(a: SubmitRootArgs): string[] {
-  const f = a.finality;
-  const finalityTuple = tuple(
+  const finalityTuple = (f: FinalityInputs) => tuple(
     f.majorVersion,
     f.minorVersion,
     f.activeGeneration,
@@ -260,29 +270,23 @@ export function submitRootCastArgs(a: SubmitRootArgs): string[] {
   );
   const q = a.pending;
   const pendingTuple = tuple(q.policy, q.bits, q.signature);
-  return [finalityTuple, a.bits, a.signature, `[${a.policyKeys.join(',')}]`, pendingTuple];
+  return [finalityTuple(a.finality), finalityTuple(a.claimed), a.bits, a.signature, `[${a.policyKeys.join(',')}]`, pendingTuple];
 }
 
+/** Whether stored `submitRoot` arguments name the claimed block; those frozen before it was asked for do not. */
+export const namesClaimed = (a: { claimed?: unknown } | null | undefined): boolean => !!a?.claimed;
+
 /**
- * A frozen set of `submitRoot` arguments, as the contract takes them today.
+ * A frozen set of `submitRoot` arguments, as the contracts take them today.
  *
- * Artifacts frozen before `submitRoot` took a pending half have no `pending`.
- * They stay the only copy of their proof, so they are read rather than refused:
- * off a transition block that half is empty anyway. On a transition block such
- * an artifact is missing a signature the contract now demands, and that is said
- * here instead of by a revert on chain.
+ * One frozen before `submitRoot` took the claimed block cannot be sent: the
+ * indexer freezes such a withdrawal again, and until it has this says so.
  */
-export function frozenSubmitRoot(
-  a: Omit<SubmitRootArgs, 'pending'> & { pending?: SubmitRootArgs['pending'] },
-): SubmitRootArgs {
-  if (a.pending) return a as SubmitRootArgs;
-  if (a.finality.activeGeneration !== a.finality.lastPendingGeneration) {
-    throw new Error(
-      `root ${a.finality.finalityMroot} is from a transition block and the artifact was frozen ` +
-        'without the pending half of its certificate; refreeze it',
-    );
+export function frozenSubmitRoot(a: Partial<SubmitRootArgs>): SubmitRootArgs {
+  if (!a.finality || !a.claimed || !a.pending) {
+    throw new Error('this proof was frozen without the claimed block its root comes from; it has to be frozen again');
   }
-  return { ...a, pending: { policy: '0x', bits: '0x', signature: '0x' } };
+  return a as SubmitRootArgs;
 }
 
 /** One half of a certificate as the contract takes it: strong votes only. */
@@ -293,19 +297,45 @@ function strongHalf(sig: QcSig, which: string): { bits: string; signature: strin
   return { bits: toHex0x(sig.strongVotes.bytes), signature: toHex0x(rawG2ToEip2537(sig.sig)) };
 }
 
+/** One block, with what its finality digest needs beside the `finality_data` it reports. */
+export type DigestBlock = {
+  finalityData: FinalityData;
+  finalityMroot: string;
+  timestamp: string | number;
+  /** The last-pending policy of its generation. */
+  lastPending: { digest: string; startSlot: number };
+};
+
+const finalityInputs = (chain: SlotEpoch, b: DigestBlock): FinalityInputs => ({
+  majorVersion: b.finalityData.major_version,
+  minorVersion: b.finalityData.minor_version,
+  activeGeneration: b.finalityData.active_finalizer_policy_generation,
+  lastPendingGeneration: b.finalityData.last_pending_finalizer_policy_generation,
+  finalityMroot: hex0x(b.finalityMroot),
+  lastPendingPolicyDigest: hex0x(b.lastPending.digest),
+  lastPendingPolicyStart: b.lastPending.startSlot,
+  reversibleBlocksMroot: hex0x(b.finalityData.reversible_blocks_mroot),
+  qcClaimBlockNum: b.finalityData.latest_qc_claim_block_num,
+  qcClaimFinalityDigest: hex0x(b.finalityData.latest_qc_claim_finality_digest),
+  qcClaimTimestamp: b.finalityData.latest_qc_claim_timestamp,
+  timestamp: typeof b.timestamp === 'number' ? b.timestamp : timestampToSlot(chain, b.timestamp),
+  baseDigest: hex0x(b.finalityData.base_digest),
+});
+
 /**
- * Build `submitRoot` arguments for the block whose root a withdrawal settles
- * against.
+ * Build `submitRoot` arguments: the certificate over `signed`, which makes
+ * final — and the root trusted — of `claimed`, the block `signed` claims.
  *
- * `carrier` is the block holding the quorum certificate; the root being accepted
- * belongs to the block that certificate claims, which is usually the one before
- * it. That indirection is why a proof fetched the instant a withdrawal lands may
- * still be waiting: the QC signing a root travels a block behind the root.
+ * The certificate itself travels a block behind `signed`. That indirection is
+ * why a proof fetched the instant a withdrawal lands may still be waiting.
+ *
+ * `claimed` is held against the digest `signed` commits to, as the contracts
+ * hold it: a wrong root or a wrong pending policy fails here, by name.
  */
 export function submitRootArgs(
   chain: SlotEpoch,
-  target: { finalityData: FinalityData; finalityMroot: string; timestamp: string | number },
-  lastPending: { digest: string; startSlot: number },
+  signed: DigestBlock,
+  claimed: DigestBlock,
   qc: Qc,
   /** The policy actually signing at this block — the one the bitset indexes. */
   activePolicy: FinalizerPolicy,
@@ -315,28 +345,25 @@ export function submitRootArgs(
    */
   pendingPolicy?: FinalizerPolicy,
 ): SubmitRootArgs {
-  const fd = target.finalityData;
+  const fd = signed.finalityData;
+  const digest = finalityDigest(chain, {
+    finalityData: claimed.finalityData,
+    finalityMroot: claimed.finalityMroot,
+    timestamp: claimed.timestamp,
+    lastPendingPolicyDigest: claimed.lastPending.digest,
+    lastPendingPolicyStartSlot: claimed.lastPending.startSlot,
+  });
+  if (bare(digest) !== bare(fd.latest_qc_claim_finality_digest)) {
+    throw new Error(
+      `the block claimed as ${fd.latest_qc_claim_block_num} rebuilds to digest ${digest}, ` +
+        `the signed block commits to ${fd.latest_qc_claim_finality_digest}`,
+    );
+  }
   const active = strongHalf(qc.activePolicySig, 'active');
   const pending = pendingHalf(fd, qc, pendingPolicy);
   return {
-    finality: {
-      majorVersion: fd.major_version,
-      minorVersion: fd.minor_version,
-      activeGeneration: fd.active_finalizer_policy_generation,
-      lastPendingGeneration: fd.last_pending_finalizer_policy_generation,
-      finalityMroot: hex0x(target.finalityMroot),
-      lastPendingPolicyDigest: hex0x(lastPending.digest),
-      lastPendingPolicyStart: lastPending.startSlot,
-      reversibleBlocksMroot: hex0x(fd.reversible_blocks_mroot),
-      qcClaimBlockNum: fd.latest_qc_claim_block_num,
-      qcClaimFinalityDigest: hex0x(fd.latest_qc_claim_finality_digest),
-      qcClaimTimestamp: fd.latest_qc_claim_timestamp,
-      timestamp:
-        typeof target.timestamp === 'number'
-          ? target.timestamp
-          : timestampToSlot(chain, target.timestamp),
-      baseDigest: hex0x(fd.base_digest),
-    },
+    finality: finalityInputs(chain, signed),
+    claimed: finalityInputs(chain, claimed),
     bits: active.bits,
     policyKeys: activePolicy.finalizers.map((f) => toHex0x(keccak_256(f.publicKey))),
     signature: active.signature,
